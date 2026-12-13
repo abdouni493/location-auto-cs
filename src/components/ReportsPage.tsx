@@ -31,6 +31,7 @@ import { normalizeCommissionType } from '../utils/consignmentMath';
 import { PctChip, SplitBar, SplitLegend, CalcRow, StatCard, Tone } from './gains/GainsUI';
 import { generateReportHTML } from './ReportPrintTemplate';
 import { agencyLabel } from '../utils/branding';
+import { CarPicture } from './ui/CarPicture';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const T = (fr: string, ar: string, lang: Language) => (lang === 'fr' ? fr : ar);
@@ -157,11 +158,7 @@ const CarBlock: React.FC<{
       <button onClick={() => setOpen(o => !o)} className="w-full p-4 text-left transition hover:bg-slate-50">
         <div className="flex items-center gap-3">
           <div className="h-11 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200">
-            <img
-              src={car.images?.[0] || 'https://picsum.photos/seed/car/400/300'}
-              alt=""
-              className="h-full w-full object-cover"
-            />
+            <CarPicture src={car.images?.[0]} alt="" className="h-full w-full" iconSize={20} />
           </div>
 
           <div className="min-w-0 flex-1">
@@ -753,8 +750,9 @@ const ReportsPage: React.FC<{ lang: Language }> = ({ lang }) => {
       let websiteOrders: WebsiteOrder[] = [];
 
       await Promise.all([
+        // Les commandes du site en attente d'acceptation ne sont pas des locations.
         ReservationsService.getReservations()
-          .then(d => { reservations = d; })
+          .then(d => { reservations = d.filter(r => (r.status as string) !== 'website_reservation'); })
           .catch(e => console.warn('reservations fetch failed:', e)),
 
         DatabaseService.getClients()
@@ -781,8 +779,8 @@ const ReportsPage: React.FC<{ lang: Language }> = ({ lang }) => {
                 priceDay: Math.round(Number(dbCar.price_per_day)),
                 priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
                 priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
-                deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
-                images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
+                deposit: Math.round(Number(dbCar.deposit) || 0), // 0 = pas de caution (jamais inventée)
+                images: dbCar.image_url ? [dbCar.image_url] : [],
                 mileage: dbCar.mileage || 0,
                 status: dbCar.status === 'maintenance' ? 'maintenance' : 'disponible',
                 ownershipType: dbCar.ownership_type === 'consignment' ? 'consignment' : 'personal',

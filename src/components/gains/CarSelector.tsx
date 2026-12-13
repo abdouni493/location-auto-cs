@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Search, X, Handshake, Check, CarFront } from 'lucide-react';
 import { Car, Language } from '../../types';
+import { CarPicture } from '../ui/CarPicture';
 
 /**
  * Sélecteur de véhicule de la page « Bénéfices par véhicule ».
@@ -16,8 +17,6 @@ import { Car, Language } from '../../types';
 type Regime = 'all' | 'consignment' | 'personal';
 
 const T = (fr: string, ar: string, lang: Language) => (lang === 'fr' ? fr : ar);
-
-const FALLBACK_IMAGE = 'https://picsum.photos/seed/car/400/300';
 
 /** Texte cherchable d'un véhicule — tout ce qu'un agent peut taper de tête. */
 const haystack = (car: Car): string =>
@@ -146,11 +145,10 @@ export const CarSelector: React.FC<CarSelectorProps> = ({ cars, selectedCarId, o
                 }`}
               >
                 <div className="relative h-28 w-full overflow-hidden bg-slate-100">
-                  <img
-                    src={car.images?.[0] || FALLBACK_IMAGE}
+                  <CarPicture
+                    src={car.images?.[0]}
                     alt={`${car.brand} ${car.model}`}
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    referrerPolicy="no-referrer"
+                    className="h-full w-full transition-transform duration-500 group-hover:scale-105"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-900/70 via-slate-900/10 to-transparent" />
 

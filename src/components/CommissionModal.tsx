@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { X, Loader2 } from 'lucide-react';
 import { Car, CommissionType, Language } from '../types';
 import { updateCommission } from '../services/consignmentService';
+import { useEscapeKey } from './ui/useEscapeKey';
 
 interface CommissionModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ interface CommissionModalProps {
  * locations déjà terminées gardent le montant figé à leur clôture.
  */
 export const CommissionModal: React.FC<CommissionModalProps> = ({ isOpen, onClose, onSaved, car, lang }) => {
+  useEscapeKey(isOpen, onClose);
   const [commissionType, setCommissionType] = useState<CommissionType>('percentage');
   const [commissionValue, setCommissionValue] = useState(0);
   const [isSaving, setIsSaving] = useState(false);

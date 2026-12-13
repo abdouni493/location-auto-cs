@@ -144,12 +144,12 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
           priceDay: Math.round(Number(dbCar.price_per_day)),
           priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
           priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
-          deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
+          deposit: Math.round(Number(dbCar.deposit) || 0), // 0 = pas de caution (jamais inventée)
           priceDayEur: eurOrUndefined(dbCar.price_day_eur),
           priceWeekEur: eurOrUndefined(dbCar.price_week_eur),
           priceMonthEur: eurOrUndefined(dbCar.price_month_eur),
           depositEur: eurOrUndefined(dbCar.deposit_eur),
-          images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
+          images: dbCar.image_url ? [dbCar.image_url] : [],
           mileage: dbCar.mileage || 0,
           // Conserve 'maintenance' si en DB ; le vrai statut sera recalculé avec les réservations
           status: dbCar.status === 'maintenance' ? 'maintenance' : 'disponible',
@@ -206,7 +206,6 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
       try {
         console.log('Loading reservations...');
         const reservationsData = await ReservationsService.getReservations();
-        console.log('Raw reservations from database:', reservationsData);
         setReservations(reservationsData);
       } catch (err) {
         console.error('Error loading reservations:', err);
@@ -324,7 +323,7 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
           doors: carData.doors || selectedCar.doors,
           price_week: carData.priceWeek || selectedCar.priceWeek,
           price_month: carData.priceMonth || selectedCar.priceMonth,
-          deposit: carData.deposit || selectedCar.deposit,
+          deposit: carData.deposit ?? selectedCar.deposit ?? 0, // une caution remise à 0 doit s'enregistrer
           // `?? null` et non `||` : un tarif euro remis à 0/vide doit être effacé en base.
           price_day_eur: carData.priceDayEur ?? null,
           price_week_eur: carData.priceWeekEur ?? null,
@@ -433,8 +432,10 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
       carExpenses = expensesResult.expenses.filter(e => e.carId === car.id);
     }
     setReportExpenses(carExpenses);
-    // Filter reservations for this car
-    const carReservations = reservations.filter(r => r.carId === car.id);
+    // Locations de ce véhicule (une commande du site pas encore acceptée n'en est pas une)
+    const carReservations = reservations.filter(
+      r => r.carId === car.id && (r.status as string) !== 'website_reservation',
+    );
     setReportReservations(carReservations);
     setIsReportModalOpen(true);
   };

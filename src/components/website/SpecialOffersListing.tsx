@@ -154,7 +154,7 @@ export const SpecialOffersListing: React.FC<SpecialOffersListingProps> = ({
                     <div className="flex items-center justify-between">
                       <div className="line-through" style={{ color: 'rgba(255, 255, 255, 0.55)' }}>
                         <p className="text-lg font-bold">
-                          {offer.oldPrice.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                          {offer.oldPrice.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}
                         </p>
                         <p className="text-xs font-bold">{formatMoney(oldPriceEur, 'EUR')}</p>
                       </div>
@@ -169,7 +169,7 @@ export const SpecialOffersListing: React.FC<SpecialOffersListingProps> = ({
                       style={{ borderTop: '1px solid rgba(200, 16, 46, 0.2)' }}>
                       <div>
                         <p className="font-black text-4xl" style={{ color: 'var(--color-vel-cta-bright)', fontFamily: 'var(--font-display)', textShadow: '0 0 20px rgba(200, 16, 46, 0.2)' }}>
-                          {offer.newPrice.toLocaleString()}
+                          {offer.newPrice.toLocaleString('fr-FR')}
                           <span className="text-base ml-1" style={{ color: 'rgba(200, 16, 46, 0.75)' }}>
                             {{ fr: 'DA/j', ar: 'د.ج/ي' }[lang]}
                           </span>
@@ -188,7 +188,7 @@ export const SpecialOffersListing: React.FC<SpecialOffersListingProps> = ({
                     <div className="vel-glass-accent rounded-lg px-3 py-2 text-center">
                       <p className="text-xs font-bold" style={{ color: 'var(--color-vel-cta-bright)', fontFamily: 'var(--font-display)' }}>
                         {{ fr: 'Économisez', ar: 'وفر' }[lang]}{' '}
-                        {(offer.oldPrice - offer.newPrice).toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                        {(offer.oldPrice - offer.newPrice).toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}
                         {' · '}{formatMoney(savingsEur, 'EUR')}
                       </p>
                     </div>

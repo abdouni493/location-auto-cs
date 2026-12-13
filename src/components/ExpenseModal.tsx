@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Car, Expense, ExpenseType, Language } from '../types';
 import { X } from 'lucide-react';
+import { useEscapeKey } from './ui/useEscapeKey';
 
 interface ExpenseModalProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ interface ExpenseModalProps {
 }
 
 export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose, onSave, car, lang }) => {
+  useEscapeKey(isOpen, onClose);
   const [type, setType] = useState<ExpenseType>('vidange');
   const [formData, setFormData] = useState<Partial<Expense>>({
     cost: 0,
@@ -96,7 +98,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose, onS
               <div className="p-6 bg-white rounded-2xl border border-saas-border flex items-center justify-between shadow-sm">
                 <div>
                   <p className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Kilométrage Actuel</p>
-                  <p className="text-2xl font-black text-saas-primary-via tracking-tighter">{car.mileage.toLocaleString()} KM</p>
+                  <p className="text-2xl font-black text-saas-primary-via tracking-tighter">{car.mileage.toLocaleString('fr-FR')} KM</p>
                 </div>
                 <div className="w-14 h-14 rounded-2xl bg-saas-primary-via/10 flex items-center justify-center text-2xl">🚗</div>
               </div>

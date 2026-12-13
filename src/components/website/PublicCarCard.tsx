@@ -146,14 +146,14 @@ export const PublicCarCard: React.FC<PublicCarCardProps> = ({
                 <>
                   {/* Ancien prix sur sa propre ligne : le nouveau tient sur une ligne même en carte étroite */}
                   <span className="line-through font-medium text-[10px] block whitespace-nowrap" style={{ color: 'rgba(255,255,255,0.6)' }}>
-                    {car.priceDay.toLocaleString()} DA
+                    {car.priceDay.toLocaleString('fr-FR')} DA
                   </span>
                   <span className="font-black text-[13px] block whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>
-                    {promo.newPrice.toLocaleString()} DA
+                    {promo.newPrice.toLocaleString('fr-FR')} DA
                   </span>
                 </>
               ) : (
-                <span className="font-black text-[13px] block whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>{car.priceDay.toLocaleString()} DA</span>
+                <span className="font-black text-[13px] block whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>{car.priceDay.toLocaleString('fr-FR')} DA</span>
               )}
               <span className="font-bold text-[10px] block text-vel-muted whitespace-nowrap">
                 {formatMoney(promoEur ?? eur.day, 'EUR')}
@@ -163,14 +163,14 @@ export const PublicCarCard: React.FC<PublicCarCardProps> = ({
           <div className="flex justify-between items-start gap-1.5 text-[11px]">
             <span className="text-vel-muted pt-px">{{ fr: 'Semaine', ar: 'أسبوع' }[lang]}</span>
             <span className="text-right">
-              <span className="font-bold text-vel-slate block whitespace-nowrap">{car.priceWeek.toLocaleString()} DA</span>
+              <span className="font-bold text-vel-slate block whitespace-nowrap">{car.priceWeek.toLocaleString('fr-FR')} DA</span>
               <span className="font-bold text-[10px] block text-vel-muted whitespace-nowrap">{formatMoney(eur.week, 'EUR')}</span>
             </span>
           </div>
           <div className="flex justify-between items-start gap-1.5 text-[11px]">
             <span className="text-vel-muted pt-px">{{ fr: 'Mois', ar: 'شهر' }[lang]}</span>
             <span className="text-right">
-              <span className="font-bold text-vel-slate block whitespace-nowrap">{car.priceMonth.toLocaleString()} DA</span>
+              <span className="font-bold text-vel-slate block whitespace-nowrap">{car.priceMonth.toLocaleString('fr-FR')} DA</span>
               <span className="font-bold text-[10px] block text-vel-muted whitespace-nowrap">{formatMoney(eur.month, 'EUR')}</span>
             </span>
           </div>
@@ -179,7 +179,7 @@ export const PublicCarCard: React.FC<PublicCarCardProps> = ({
             <span className="text-right">
               {car.deposit > 0 ? (
                 <>
-                  <span className="font-bold block whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>{car.deposit.toLocaleString()} DA</span>
+                  <span className="font-bold block whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>{car.deposit.toLocaleString('fr-FR')} DA</span>
                   <span className="font-bold text-[10px] block text-vel-muted whitespace-nowrap">{formatMoney(eur.deposit, 'EUR')}</span>
                 </>
               ) : (

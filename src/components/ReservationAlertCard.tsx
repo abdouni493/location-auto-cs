@@ -4,6 +4,7 @@ import { ReservationAlert } from '../utils/reservationAlerts';
 import { formatAmount } from '../utils/format';
 import { motion } from 'motion/react';
 import { Calendar, User, Phone, DollarSign, ArrowRight } from 'lucide-react';
+import { CarPicture } from './ui/CarPicture';
 
 interface ReservationAlertCardProps {
   alert: ReservationAlert;
@@ -181,15 +182,7 @@ export const ReservationAlertCard: React.FC<ReservationAlertCardProps> = ({
             className="relative flex-shrink-0"
           >
             <div className="w-16 h-16 rounded-full border-3 border-red-400 overflow-hidden bg-gradient-to-br from-gray-100 to-gray-200 shadow-md">
-              {car?.images && car.images.length > 0 ? (
-                <img
-                  src={car.images[0]}
-                  alt={`${car.brand} ${car.model}`}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-3xl">🚗</div>
-              )}
+              <CarPicture src={car?.images?.[0]} alt={car ? `${car.brand} ${car.model}` : ''} className="w-full h-full" iconSize={24} />
             </div>
             {alert.severity === 'critical' && (
               <motion.div

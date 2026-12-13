@@ -313,7 +313,7 @@ export class EmailService {
         <div class="column-item">
           <div class="info-row">
             <div class="info-label">${labels.pricePerDay}:</div>
-            <div class="info-value">${reservation.car.priceDay.toLocaleString()} ${templateLang === 'ar' ? 'د.ج' : 'DA'}</div>
+            <div class="info-value">${reservation.car.priceDay.toLocaleString('fr-FR')} ${templateLang === 'ar' ? 'د.ج' : 'DA'}</div>
           </div>
         </div>
         <div class="column-item">
@@ -325,7 +325,7 @@ export class EmailService {
       </div>
       <div class="info-row" style="font-weight: 900; font-size: 15px; color: #1f2937; border-top: 2px solid #3b82f6; padding-top: 8px; margin-top: 8px;">
         <div class="info-label">${labels.total}:</div>
-        <div class="info-value">${reservation.totalPrice.toLocaleString()} ${templateLang === 'ar' ? 'د.ج' : 'DA'}</div>
+        <div class="info-value">${reservation.totalPrice.toLocaleString('fr-FR')} ${templateLang === 'ar' ? 'د.ج' : 'DA'}</div>
       </div>
     </div>
     
@@ -1070,21 +1070,21 @@ export class EmailService {
       <div class="pay-box">
         <div class="pay-item">
           <div class="pay-label">${isFrench ? 'Montant Total' : 'المبلغ الإجمالي'}</div>
-          <div class="pay-value">${totalAmount.toLocaleString()} DA</div>
+          <div class="pay-value">${totalAmount.toLocaleString('fr-FR')} DA</div>
         </div>
         <div class="pay-item">
           <div class="pay-label">${isFrench ? 'Montant Payé' : 'المبلغ المدفوع'}</div>
-          <div class="pay-value green">${totalPaid.toLocaleString()} DA</div>
+          <div class="pay-value green">${totalPaid.toLocaleString('fr-FR')} DA</div>
         </div>
       </div>
       <div class="pay-box">
         <div class="pay-item">
           <div class="pay-label">${isFrench ? 'Montant Reçu' : 'المبلغ المستلم'}</div>
-          <div class="pay-value">${currentPayment.toLocaleString()} DA</div>
+          <div class="pay-value">${currentPayment.toLocaleString('fr-FR')} DA</div>
         </div>
         <div class="pay-item orange">
           <div class="pay-label orange">${isFrench ? 'Solde Restant' : 'الرصيد المتبقي'}</div>
-          <div class="pay-value ${remaining > 0 ? 'red' : 'green'}">${remaining.toLocaleString()} DA</div>
+          <div class="pay-value ${remaining > 0 ? 'red' : 'green'}">${remaining.toLocaleString('fr-FR')} DA</div>
         </div>
       </div>
     </div>
@@ -1092,7 +1092,7 @@ export class EmailService {
     <!-- Hero amount -->
     <div class="amount-hero">
       <div class="amount-hero-label">${isFrench ? 'Montant Reçu' : 'المبلغ المستلم'}</div>
-      <div class="amount-hero-value">${currentPayment.toLocaleString()} DA</div>
+      <div class="amount-hero-value">${currentPayment.toLocaleString('fr-FR')} DA</div>
     </div>
 
     <div class="thanks">✓ ${isFrench ? 'Merci de votre paiement' : 'شكراً على دفعتك'}</div>
@@ -1418,8 +1418,8 @@ export class EmailService {
         <tr>
           <td>${car.brand || ''} ${car.model || ''}</td>
           <td style="text-align:center;">${days}</td>
-          <td style="text-align:right;">${((car as any).priceDay || 0).toLocaleString()} DA</td>
-          <td style="text-align:right;">${subtotal.toLocaleString()} DA</td>
+          <td style="text-align:right;">${((car as any).priceDay || 0).toLocaleString('fr-FR')} DA</td>
+          <td style="text-align:right;">${subtotal.toLocaleString('fr-FR')} DA</td>
         </tr>
       </tbody>
     </table>
@@ -1427,9 +1427,9 @@ export class EmailService {
     <!-- Totals -->
     <div class="totals-wrap">
       <table class="totals-table">
-        <tr><td>${isFrench ? 'Montant HT' : 'المبلغ'} :</td><td>${subtotal.toLocaleString()} DA</td></tr>
-        ${tva > 0 ? `<tr><td>TVA (19%) :</td><td>${tva.toLocaleString()} DA</td></tr>` : ''}
-        <tr class="grand"><td>${isFrench ? 'Total TTC' : 'الإجمالي'} :</td><td>${total.toLocaleString()} DA</td></tr>
+        <tr><td>${isFrench ? 'Montant HT' : 'المبلغ'} :</td><td>${subtotal.toLocaleString('fr-FR')} DA</td></tr>
+        ${tva > 0 ? `<tr><td>TVA (19%) :</td><td>${tva.toLocaleString('fr-FR')} DA</td></tr>` : ''}
+        <tr class="grand"><td>${isFrench ? 'Total TTC' : 'الإجمالي'} :</td><td>${total.toLocaleString('fr-FR')} DA</td></tr>
       </table>
     </div>
 
@@ -1763,7 +1763,7 @@ export class EmailService {
         <div class="section-title">💰 ${labels.pricing}</div>
         <div class="pricing-row">
           <span>${labels.pricePerDay}:</span>
-          <span>${(car.priceDay || 0).toLocaleString()} DA</span>
+          <span>${(car.priceDay || 0).toLocaleString('fr-FR')} DA</span>
         </div>
         <div class="pricing-row">
           <span>${labels.numberOfDays}:</span>
@@ -1771,7 +1771,7 @@ export class EmailService {
         </div>
         <div class="pricing-row grand-total">
           <span>${labels.total}:</span>
-          <span>${(reservation.totalPrice || 0).toLocaleString()} DA</span>
+          <span>${(reservation.totalPrice || 0).toLocaleString('fr-FR')} DA</span>
         </div>
       </div>
 

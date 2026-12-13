@@ -62,7 +62,7 @@ export const StepServices: React.FC = () => {
                         <p className="text-vel-muted text-xs mt-1 leading-relaxed">{service.description}</p>
                       )}
                       <p className="font-black text-base mt-2" style={{ color: C.accent }}>
-                        {service.price.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                        {service.price.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}
                       </p>
                     </div>
                     <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-all duration-300"
@@ -96,12 +96,12 @@ export const StepServices: React.FC = () => {
             {selectedServices.map(s => (
               <div key={s.id} className="flex justify-between items-center text-sm">
                 <span className="text-vel-slate">{s.name}</span>
-                <span className="font-bold" style={{ color: C.accent }}>{s.price.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
+                <span className="font-bold" style={{ color: C.accent }}>{s.price.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
               </div>
             ))}
             <div className="pt-3 flex justify-between items-center font-black text-base" style={{ borderTop: '1px solid rgba(200, 16, 46, 0.16)' }}>
               <span className="text-vel-ink">{{ fr: 'Total services', ar: 'إجمالي الخدمات' }[lang]}</span>
-              <span style={{ color: C.accent }}>{selectedServices.reduce((s, x) => s + x.price, 0).toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
+              <span style={{ color: C.accent }}>{selectedServices.reduce((s, x) => s + x.price, 0).toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
             </div>
           </motion.div>
         )}

@@ -29,6 +29,7 @@ const STATUS_CLS: Record<string, string> = {
   accepted:  'bg-indigo-100 text-indigo-700 border-indigo-200',
   pending:   'bg-amber-100 text-amber-700  border-amber-200',
   cancelled: 'bg-red-100   text-red-700   border-red-200',
+  website_reservation: 'bg-sky-100 text-sky-700 border-sky-200',
 };
 
 const STATUS_LABEL: Record<string, { fr: string; ar: string }> = {
@@ -38,6 +39,8 @@ const STATUS_LABEL: Record<string, { fr: string; ar: string }> = {
   accepted:  { fr: 'Acceptée',   ar: 'مقبولة' },
   pending:   { fr: 'En attente', ar: 'معلقة'  },
   cancelled: { fr: 'Annulée',    ar: 'ملغاة'  },
+  // Commande du site pas encore acceptée par l'agence.
+  website_reservation: { fr: 'Commande site', ar: 'طلب الموقع' },
 };
 
 const fmtDate = (d: string) => {
@@ -64,8 +67,9 @@ export const ClientHistoryModal: React.FC<ClientHistoryModalProps> = ({ isOpen, 
 
   // ── Stats
   const totalPaid  = reservations.reduce((s, r) => s + calcPaid(r), 0);
+  // Une commande du site pas encore acceptée n'est pas une dette du client.
   const totalReste = reservations
-    .filter(r => !['completed', 'cancelled'].includes(r.status))
+    .filter(r => !['completed', 'cancelled', 'website_reservation'].includes(r.status))
     .reduce((s, r) => s + (Number(r.remainingPayment) || 0), 0);
 
   const handleUpdate = async (updated: ReservationDetails) => {
@@ -149,7 +153,7 @@ export const ClientHistoryModal: React.FC<ClientHistoryModalProps> = ({ isOpen, 
                     <div className="p-2 bg-emerald-100 rounded-lg w-fit mx-auto mb-2">
                       <TrendingUp size={16} className="text-emerald-600" />
                     </div>
-                    <p className="text-lg font-black text-emerald-700">{Math.round(totalPaid).toLocaleString()}</p>
+                    <p className="text-lg font-black text-emerald-700">{Math.round(totalPaid).toLocaleString('fr-FR')}</p>
                     <p className="text-[9px] font-bold uppercase tracking-widest text-emerald-500 mt-0.5">
                       {lang === 'fr' ? 'Total payé · DZD' : 'مجموع المدفوع · د.ج'}
                     </p>
@@ -159,7 +163,7 @@ export const ClientHistoryModal: React.FC<ClientHistoryModalProps> = ({ isOpen, 
                     <div className="p-2 bg-amber-100 rounded-lg w-fit mx-auto mb-2">
                       <AlertCircle size={16} className="text-amber-600" />
                     </div>
-                    <p className="text-lg font-black text-amber-700">{Math.round(totalReste).toLocaleString()}</p>
+                    <p className="text-lg font-black text-amber-700">{Math.round(totalReste).toLocaleString('fr-FR')}</p>
                     <p className="text-[9px] font-bold uppercase tracking-widest text-amber-500 mt-0.5">
                       {lang === 'fr' ? 'Reste à payer · DZD' : 'المتبقي · د.ج'}
                     </p>
@@ -215,14 +219,14 @@ export const ClientHistoryModal: React.FC<ClientHistoryModalProps> = ({ isOpen, 
                               {/* Financials */}
                               <div className="flex items-center gap-3 text-xs flex-wrap">
                                 <span className="font-black text-saas-text-main">
-                                  {Number(r.totalPrice).toLocaleString()} DZD
+                                  {Number(r.totalPrice).toLocaleString('fr-FR')} DZD
                                 </span>
                                 <span className="text-emerald-600 font-bold">
-                                  ✓ {Math.round(paid).toLocaleString()} {lang === 'fr' ? 'payé' : 'مدفوع'}
+                                  ✓ {Math.round(paid).toLocaleString('fr-FR')} {lang === 'fr' ? 'payé' : 'مدفوع'}
                                 </span>
                                 {reste > 0 && (
                                   <span className="text-amber-600 font-bold">
-                                    ⚠ {Math.round(reste).toLocaleString()} {lang === 'fr' ? 'reste' : 'متبقي'}
+                                    ⚠ {Math.round(reste).toLocaleString('fr-FR')} {lang === 'fr' ? 'reste' : 'متبقي'}
                                   </span>
                                 )}
                               </div>

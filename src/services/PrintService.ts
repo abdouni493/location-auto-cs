@@ -172,13 +172,13 @@ export class PrintService {
       'rental.duration': `${days} ${t('jours', 'أيام')}`,
       
       // Financial
-      'financial.subtotal': reservation.totalPrice.toLocaleString(),
+      'financial.subtotal': reservation.totalPrice.toLocaleString('fr-FR'),
       'financial.subtotal.number': reservation.totalPrice,
-      'financial.advance': (reservation.advancePayment || 0).toLocaleString(),
+      'financial.advance': (reservation.advancePayment || 0).toLocaleString('fr-FR'),
       'financial.advance.number': reservation.advancePayment || 0,
-      'financial.paid': totalPaid.toLocaleString(),
+      'financial.paid': totalPaid.toLocaleString('fr-FR'),
       'financial.paid.number': totalPaid,
-      'financial.remaining': remaining.toLocaleString(),
+      'financial.remaining': remaining.toLocaleString('fr-FR'),
       'financial.remaining.number': remaining,
       'financial.caution': '0',
       'financial.caution.number': 0,

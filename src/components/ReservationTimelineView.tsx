@@ -1229,7 +1229,7 @@ export const ReservationTimelineView: React.FC<ReservationTimelineViewProps> = (
                               }`}>
                                 {car.status === 'disponible' ? '✅' : '🔄'} {car.status === 'disponible' ? (lang === 'fr' ? 'Dispo' : 'متاح') : (lang === 'fr' ? 'Loué' : 'مؤجر')}
                               </span>
-                              <span className="text-[9px] text-slate-500">{car.priceDay?.toLocaleString()} DA</span>
+                              <span className="text-[9px] text-slate-500">{car.priceDay?.toLocaleString('fr-FR')} DA</span>
                             </div>
                           </div>
 

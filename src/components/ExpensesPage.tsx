@@ -466,7 +466,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ lang, cars }) => {
                           ? 'text-amber-600'
                           : 'text-green-600'
                       }`}>
-                        Kilométrage actuel: {vidangeAlert.currentMileage.toLocaleString()} KM | Prochaine vidange à: {vidangeAlert.nextVidangeKm.toLocaleString()} KM
+                        Kilométrage actuel: {vidangeAlert.currentMileage.toLocaleString('fr-FR')} KM | Prochaine vidange à: {vidangeAlert.nextVidangeKm.toLocaleString('fr-FR')} KM
                       </p>
                     </div>
                   </motion.div>

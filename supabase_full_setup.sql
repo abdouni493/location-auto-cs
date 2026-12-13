@@ -1205,6 +1205,28 @@ create trigger trg_website_settings_sync_agency
   after insert or update on public.website_settings
   for each row execute function public.sync_agency_settings_branding();
 
+-- 10.6 reservations : une commande du site arrive sans aucun encaissement, son
+--      reste à payer est donc son total (sinon « Reste à payer : 0 DA » et le
+--      bouton « Encaisser » restait masqué après acceptation).
+create or replace function public.website_reservation_balance()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.source = 'website'
+     and coalesce(new.remaining_payment, 0) = 0
+     and coalesce(new.advance_payment, 0) = 0 then
+    new.remaining_payment := coalesce(new.total_price, 0);
+    if new.payment_currency = 'EUR' and new.total_price_eur is not null then
+      new.remaining_payment_eur := new.total_price_eur;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists trg_reservations_website_balance on public.reservations;
+create trigger trg_reservations_website_balance
+  before insert on public.reservations
+  for each row execute function public.website_reservation_balance();
+
 
 -- ============================================================================
 -- 11. PUBLIC WEBSITE RPC FUNCTIONS (callable without login)

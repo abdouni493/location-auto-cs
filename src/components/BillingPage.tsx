@@ -194,7 +194,7 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, lang, onViewDetails,
               {lang === 'fr' ? 'Sous-total:' : 'المجموع الفرعي:'}
             </span>
             <span className="text-slate-800 font-bold">
-              {invoice.subtotal.toLocaleString()} <span className="text-xs text-slate-500">DZD</span>
+              {invoice.subtotal.toLocaleString('fr-FR')} <span className="text-xs text-slate-500">DZD</span>
             </span>
           </div>
 
@@ -204,7 +204,7 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, lang, onViewDetails,
                 TVA (19%):
               </span>
               <span className="text-slate-800 font-bold">
-                {invoice.tvaAmount.toLocaleString()} <span className="text-xs text-slate-500">DZD</span>
+                {invoice.tvaAmount.toLocaleString('fr-FR')} <span className="text-xs text-slate-500">DZD</span>
               </span>
             </div>
           )}
@@ -215,7 +215,7 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, lang, onViewDetails,
                 {lang === 'fr' ? 'Frais suppl.:' : 'رسوم إضافية:'}
               </span>
               <span className="text-slate-800 font-bold">
-                {invoice.additionalFees.toLocaleString()} <span className="text-xs text-slate-500">DZD</span>
+                {invoice.additionalFees.toLocaleString('fr-FR')} <span className="text-xs text-slate-500">DZD</span>
               </span>
             </div>
           )}
@@ -226,7 +226,7 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, lang, onViewDetails,
                 {lang === 'fr' ? 'Total:' : 'الإجمالي:'}
               </span>
               <span className="text-blue-600 font-black text-xl tracking-tighter">
-                {invoice.totalAmount.toLocaleString()} <span className="text-sm text-blue-500">DZD</span>
+                {invoice.totalAmount.toLocaleString('fr-FR')} <span className="text-sm text-blue-500">DZD</span>
               </span>
             </div>
           </div>
@@ -238,7 +238,7 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, lang, onViewDetails,
                   {lang === 'fr' ? 'Restant à payer:' : 'المبلغ المتبقي:'}
                 </span>
                 <span className="text-red-600 font-bold">
-                  {invoice.remainingAmount.toLocaleString()} <span className="text-xs text-red-500">DZD</span>
+                  {invoice.remainingAmount.toLocaleString('fr-FR')} <span className="text-xs text-red-500">DZD</span>
                 </span>
               </div>
             </div>
@@ -427,7 +427,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ lang }) => {
                 {lang === 'fr' ? 'Revenus Totaux' : 'إجمالي الإيرادات'}
               </p>
               <p className="text-4xl font-black text-emerald-800 mt-3">
-                {stats.totalRevenue.toLocaleString()} <span className="text-lg text-emerald-600">DZD</span>
+                {stats.totalRevenue.toLocaleString('fr-FR')} <span className="text-lg text-emerald-600">DZD</span>
               </p>
             </div>
             <div className="text-6xl opacity-80">💰</div>
@@ -446,7 +446,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ lang }) => {
                 {lang === 'fr' ? 'Paiements en Attente' : 'المدفوعات المعلقة'}
               </p>
               <p className="text-4xl font-black text-amber-800 mt-3">
-                {stats.pendingPayments.toLocaleString()} <span className="text-lg text-amber-600">DZD</span>
+                {stats.pendingPayments.toLocaleString('fr-FR')} <span className="text-lg text-amber-600">DZD</span>
               </p>
             </div>
             <div className="text-6xl opacity-80">⏳</div>
@@ -691,14 +691,14 @@ export const BillingPage: React.FC<BillingPageProps> = ({ lang }) => {
                         {lang === 'fr' ? 'Sous-total:' : 'المجموع الفرعي:'}
                       </span>
                       <span className="text-slate-800 font-bold">
-                        {selectedInvoice.subtotal.toLocaleString()} DZD
+                        {selectedInvoice.subtotal.toLocaleString('fr-FR')} DZD
                       </span>
                     </div>
                     {selectedInvoice.tvaAmount > 0 && (
                       <div className="flex justify-between items-center">
                         <span className="text-slate-600 font-medium">TVA (19%):</span>
                         <span className="text-slate-800 font-bold">
-                          {selectedInvoice.tvaAmount.toLocaleString()} DZD
+                          {selectedInvoice.tvaAmount.toLocaleString('fr-FR')} DZD
                         </span>
                       </div>
                     )}
@@ -708,7 +708,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ lang }) => {
                           {lang === 'fr' ? 'Frais suppl.:' : 'رسوم إضافية:'}
                         </span>
                         <span className="text-slate-800 font-bold">
-                          {selectedInvoice.additionalFees.toLocaleString()} DZD
+                          {selectedInvoice.additionalFees.toLocaleString('fr-FR')} DZD
                         </span>
                       </div>
                     )}
@@ -718,7 +718,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ lang }) => {
                           {lang === 'fr' ? 'Total:' : 'الإجمالي:'}
                         </span>
                         <span className="text-blue-600 font-black text-xl">
-                          {selectedInvoice.totalAmount.toLocaleString()} DZD
+                          {selectedInvoice.totalAmount.toLocaleString('fr-FR')} DZD
                         </span>
                       </div>
                     </div>
@@ -727,7 +727,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ lang }) => {
                         {lang === 'fr' ? 'Payé:' : 'المدفوع:'}
                       </span>
                       <span className="text-green-600 font-bold">
-                        {selectedInvoice.totalPaid.toLocaleString()} DZD
+                        {selectedInvoice.totalPaid.toLocaleString('fr-FR')} DZD
                       </span>
                     </div>
                     {selectedInvoice.remainingAmount > 0 && (
@@ -736,7 +736,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ lang }) => {
                           {lang === 'fr' ? 'Restant:' : 'المتبقي:'}
                         </span>
                         <span className="text-red-600 font-bold">
-                          {selectedInvoice.remainingAmount.toLocaleString()} DZD
+                          {selectedInvoice.remainingAmount.toLocaleString('fr-FR')} DZD
                         </span>
                       </div>
                     )}
@@ -757,7 +757,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ lang }) => {
                           <div className="text-2xl">💳</div>
                           <div>
                             <p className="font-bold text-amber-800">
-                              {payment.amount.toLocaleString()} DZD
+                              {payment.amount.toLocaleString('fr-FR')} DZD
                             </p>
                             <p className="text-sm text-amber-600">
                               {new Date(payment.date).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'ar-DZ')}

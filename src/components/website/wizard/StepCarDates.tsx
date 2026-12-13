@@ -161,11 +161,11 @@ export const StepCarDates: React.FC = () => {
                     <div>
                       {hasOffer && (
                         <p className="text-xs font-medium line-through text-vel-dim">
-                          {c.priceDay.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                          {c.priceDay.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}
                         </p>
                       )}
                       <p className="font-black text-lg" style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
-                        {(hasOffer ? offer!.newPrice : c.priceDay).toLocaleString()}
+                        {(hasOffer ? offer!.newPrice : c.priceDay).toLocaleString('fr-FR')}
                         <span className="text-xs ml-1" style={{ color: 'rgba(200, 16, 46, 0.75)' }}>
                           {{ fr: 'DA/j', ar: 'د.ج/ي' }[lang]}
                         </span>
@@ -176,9 +176,9 @@ export const StepCarDates: React.FC = () => {
                       {/* Forfaits : le client voit dès la sélection qu'une semaine
                           ou un mois coûte moins cher que le cumul des journées. */}
                       <p className="text-[11px] text-vel-dim mt-1 font-medium">
-                        {{ fr: 'sem.', ar: 'أسبوع' }[lang]} {(c.priceWeek || c.priceDay * 7).toLocaleString()}
+                        {{ fr: 'sem.', ar: 'أسبوع' }[lang]} {(c.priceWeek || c.priceDay * 7).toLocaleString('fr-FR')}
                         {' · '}
-                        {{ fr: 'mois', ar: 'شهر' }[lang]} {(c.priceMonth || c.priceDay * 30).toLocaleString()}
+                        {{ fr: 'mois', ar: 'شهر' }[lang]} {(c.priceMonth || c.priceDay * 30).toLocaleString('fr-FR')}
                       </p>
                     </div>
                     <div className="w-8 h-8 rounded-xl flex items-center justify-center"
@@ -270,10 +270,10 @@ export const StepCarDates: React.FC = () => {
           <p className="text-sm whitespace-nowrap">
             {promo
               ? <>
-                  <span className="line-through text-vel-muted">{car.priceDay.toLocaleString()}</span>{' '}
-                  <span className="font-bold" style={{ color: C.accent }}>{promo.newPrice.toLocaleString()} DA/j</span>
+                  <span className="line-through text-vel-muted">{car.priceDay.toLocaleString('fr-FR')}</span>{' '}
+                  <span className="font-bold" style={{ color: C.accent }}>{promo.newPrice.toLocaleString('fr-FR')} DA/j</span>
                 </>
-              : <span className="font-bold" style={{ color: C.accent }}>{car.priceDay.toLocaleString()} DA/j</span>}
+              : <span className="font-bold" style={{ color: C.accent }}>{car.priceDay.toLocaleString('fr-FR')} DA/j</span>}
           </p>
         </div>
         <button
@@ -325,17 +325,17 @@ export const StepCarDates: React.FC = () => {
                 </div>
                 {o.listPrice > o.price && (
                   <p className="text-xs font-medium line-through text-vel-dim mb-1">
-                    {o.listPrice.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                    {o.listPrice.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}
                   </p>
                 )}
                 <p className="font-black text-2xl leading-none" style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
-                  {o.price.toLocaleString()}
+                  {o.price.toLocaleString('fr-FR')}
                   <span className="text-xs ml-1 font-bold">{{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
                 </p>
                 <p className="text-vel-muted text-[11px] font-bold mt-1.5 uppercase tracking-wider">{o.tag[lang]}</p>
                 {o.n > 1 && (
                   <p className="text-vel-slate text-xs mt-2">
-                    {{ fr: 'soit', ar: 'أي' }[lang]} <span className="font-bold">{perDay.toLocaleString()} {{ fr: 'DA / jour', ar: 'د.ج / يوم' }[lang]}</span>
+                    {{ fr: 'soit', ar: 'أي' }[lang]} <span className="font-bold">{perDay.toLocaleString('fr-FR')} {{ fr: 'DA / jour', ar: 'د.ج / يوم' }[lang]}</span>
                   </p>
                 )}
               </motion.button>
@@ -414,22 +414,22 @@ export const StepCarDates: React.FC = () => {
             <div className="space-y-1 pl-9 text-xs text-vel-muted">
               {breakdown.months > 0 && (
                 <div className="flex justify-between gap-4">
-                  <span>{breakdown.months} × {{ fr: 'mois (30 j)', ar: 'شهر (30 يومًا)' }[lang]} × {unitPrices.month ? unitPrices.month.toLocaleString() : '—'}</span>
-                  <span className="font-bold text-vel-slate">{breakdown.monthsPrice.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
+                  <span>{breakdown.months} × {{ fr: 'mois (30 j)', ar: 'شهر (30 يومًا)' }[lang]} × {unitPrices.month ? unitPrices.month.toLocaleString('fr-FR') : '—'}</span>
+                  <span className="font-bold text-vel-slate">{breakdown.monthsPrice.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
                 </div>
               )}
               {breakdown.weeks > 0 && (
                 <div className="flex justify-between gap-4">
-                  <span>{breakdown.weeks} × {{ fr: 'semaine (7 j)', ar: 'أسبوع (7 أيام)' }[lang]} × {unitPrices.week ? unitPrices.week.toLocaleString() : '—'}</span>
-                  <span className="font-bold text-vel-slate">{breakdown.weeksPrice.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
+                  <span>{breakdown.weeks} × {{ fr: 'semaine (7 j)', ar: 'أسبوع (7 أيام)' }[lang]} × {unitPrices.week ? unitPrices.week.toLocaleString('fr-FR') : '—'}</span>
+                  <span className="font-bold text-vel-slate">{breakdown.weeksPrice.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
                 </div>
               )}
               {breakdown.days > 0 && (
                 <div className="flex justify-between gap-4">
                   <span>{breakdown.days} × {breakdown.extraDaysAtMonthRate
                     ? { fr: 'jour supp. (tarif mensuel ÷ 30)', ar: 'يوم إضافي (السعر الشهري ÷ 30)' }[lang]
-                    : { fr: 'jour', ar: 'يوم' }[lang]} × {Math.round(breakdown.dayRate).toLocaleString()}</span>
-                  <span className="font-bold text-vel-slate">{breakdown.daysPrice.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
+                    : { fr: 'jour', ar: 'يوم' }[lang]} × {Math.round(breakdown.dayRate).toLocaleString('fr-FR')}</span>
+                  <span className="font-bold text-vel-slate">{breakdown.daysPrice.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}</span>
                 </div>
               )}
             </div>
@@ -441,7 +441,7 @@ export const StepCarDates: React.FC = () => {
                   qui promettrait le seul prix du véhicule. */}
               <span className="text-vel-slate font-bold text-sm">{{ fr: 'Total estimé', ar: 'المجموع التقديري' }[lang]}</span>
               <span className="font-black text-lg" style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
-                {total.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                {total.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}
               </span>
             </div>
           </motion.div>

@@ -63,8 +63,8 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
           priceDay: Math.round(Number(dbCar.price_per_day)),
           priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
           priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
-          deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
-          images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
+          deposit: Math.round(Number(dbCar.deposit) || 0), // 0 = pas de caution (jamais inventée)
+          images: dbCar.image_url ? [dbCar.image_url] : [],
           mileage: dbCar.mileage || 0,
           status: (dbCar.status || 'disponible') as 'disponible' | 'louer' | 'maintenance' | 'available',
         }));
@@ -140,7 +140,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
           doors: carData.doors || selectedCar.doors,
           price_week: carData.priceWeek || selectedCar.priceWeek,
           price_month: carData.priceMonth || selectedCar.priceMonth,
-          deposit: carData.deposit || selectedCar.deposit,
+          deposit: carData.deposit ?? selectedCar.deposit ?? 0,
           mileage: carData.mileage || selectedCar.mileage,
         };
         const result = await updateCar(selectedCar.id, updateData);

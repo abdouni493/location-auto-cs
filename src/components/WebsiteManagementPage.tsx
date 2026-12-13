@@ -15,6 +15,7 @@ import { CarCard } from './CarCard';
 import { SiteLogo } from './website/SiteLogo';
 
 import { usePermissions } from '../permissions';
+import { CarPicture } from './ui/CarPicture';
 interface WebsiteManagementPageProps {
   lang: Language;
 }
@@ -60,8 +61,8 @@ const LogoDropzone: React.FC<{
       busy ? 'opacity-60 pointer-events-none' : ''
     } ${
       dragOver
-        ? 'border-saas-primary-via bg-blue-50'
-        : 'border-saas-border bg-saas-bg hover:border-saas-primary-via hover:bg-blue-50/40'
+        ? 'border-saas-primary-via bg-saas-primary-via/10'
+        : 'border-saas-border bg-saas-bg hover:border-saas-primary-via hover:bg-saas-primary-via/5'
     }`}
   >
     <input type="file" accept="image/*" onChange={onChange} className="hidden" disabled={busy} />
@@ -522,8 +523,8 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
         notify(
           'error',
           lang === 'fr'
-            ? `La colonne « ${field} » n'existe pas encore dans votre base Supabase : le logo n'a PAS été enregistré. Exécutez supabase/migrations/20260712_website_navbar_logo.sql dans le SQL Editor de Supabase, puis réessayez.`
-            : `العمود «${field}» غير موجود بعد في قاعدة بيانات Supabase: لم يتم حفظ الشعار. نفّذ supabase/migrations/20260712_website_navbar_logo.sql ثم أعد المحاولة.`,
+            ? `La colonne « ${field} » n'existe pas encore dans votre base Supabase : le logo n'a PAS été enregistré. Exécutez le script supabase_full_setup.sql dans le SQL Editor de Supabase, puis réessayez.`
+            : `العمود «${field}» غير موجود بعد في قاعدة بيانات Supabase: لم يتم حفظ الشعار. نفّذ السكربت supabase_full_setup.sql ثم أعد المحاولة.`,
           14000,
         );
         return;
@@ -804,11 +805,12 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
 
                     {/* Car Image */}
                     <div className="relative h-48 overflow-hidden">
-                      <img
-                        src={special.car.images[0]}
+                      <CarPicture
+                        src={special.car.images?.[0]}
                         alt={`${special.car.brand} ${special.car.model}`}
-                        className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-110 ${special.isActive ? '' : 'grayscale'}`}
-                        referrerPolicy="no-referrer"
+                        grayscale={!special.isActive}
+                        className="w-full h-full transition-transform duration-700 group-hover:scale-110"
+                        iconSize={40}
                       />
                       <div className="absolute top-2 left-2 bg-saas-primary-start/80 text-white text-[10px] font-bold px-2 py-1 rounded-lg backdrop-blur-sm shadow-lg">
                         {special.car.year}
@@ -834,14 +836,14 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                       <div className="bg-saas-bg p-3 rounded-lg space-y-2">
                         <div className="flex items-center justify-between">
                           <p className="text-xs text-saas-text-muted line-through">
-                            💰 {special.oldPrice.toLocaleString()} {{fr: 'DA', ar: 'د.ج'}[lang]}
+                            💰 {special.oldPrice.toLocaleString('fr-FR')} {{fr: 'DA', ar: 'د.ج'}[lang]}
                           </p>
                           <span className="bg-red-500 text-white text-xs font-bold px-2 py-1 rounded">
                             -{Math.round((1 - special.newPrice / special.oldPrice) * 100)}%
                           </span>
                         </div>
                         <p className="font-black text-2xl text-green-600">
-                          {special.newPrice.toLocaleString()} {{fr: 'DA', ar: 'د.ج'}[lang]}
+                          {special.newPrice.toLocaleString('fr-FR')} {{fr: 'DA', ar: 'د.ج'}[lang]}
                         </p>
                       </div>
 
@@ -956,15 +958,15 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                                         className="w-full text-left p-4 hover:bg-saas-bg transition-colors border-b border-saas-border last:border-b-0"
                                       >
                                         <div className="flex items-center gap-3">
-                                          <img
-                                            src={car.images[0]}
+                                          <CarPicture
+                                            src={car.images?.[0]}
                                             alt={`${car.brand} ${car.model}`}
-                                            className="w-12 h-12 rounded-lg object-cover"
-                                            referrerPolicy="no-referrer"
+                                            className="w-12 h-12 rounded-lg shrink-0"
+                                            iconSize={18}
                                           />
                                           <div>
                                             <p className="font-bold">{car.brand} {car.model}</p>
-                                            <p className="text-xs text-saas-text-muted">{car.registration} • {car.year} • {car.priceDay.toLocaleString()} DZD/jour</p>
+                                            <p className="text-xs text-saas-text-muted">{car.registration} • {car.year} • {car.priceDay.toLocaleString('fr-FR')} DZD/jour</p>
                                           </div>
                                         </div>
                                       </button>
@@ -977,16 +979,16 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                             {selectedCarSpecial && (
                               <div className="bg-white p-4 rounded-2xl border border-saas-border">
                                 <div className="flex items-center gap-4">
-                                  <img
-                                    src={selectedCarSpecial.images[0]}
+                                  <CarPicture
+                                    src={selectedCarSpecial.images?.[0]}
                                     alt={`${selectedCarSpecial.brand} ${selectedCarSpecial.model}`}
-                                    className="w-16 h-16 rounded-xl object-cover"
-                                    referrerPolicy="no-referrer"
+                                    className="w-16 h-16 rounded-xl shrink-0"
+                                    iconSize={22}
                                   />
                                   <div>
                                     <h4 className="font-black text-lg">{selectedCarSpecial.brand} {selectedCarSpecial.model}</h4>
                                     <p className="text-sm text-saas-text-muted">{selectedCarSpecial.registration}</p>
-                                    <p className="text-xs text-saas-primary-via font-bold">{selectedCarSpecial.priceDay.toLocaleString()} DZD/jour</p>
+                                    <p className="text-xs text-saas-primary-via font-bold">{selectedCarSpecial.priceDay.toLocaleString('fr-FR')} DZD/jour</p>
                                   </div>
                                 </div>
                               </div>
@@ -1015,7 +1017,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                               />
                               {selectedCarSpecial && (
                                 <p className="text-xs text-saas-text-muted">
-                                  {lang === 'fr' ? 'Prix normal' : 'السعر العادي'}: {selectedCarSpecial.priceDay.toLocaleString()} DZD/jour
+                                  {lang === 'fr' ? 'Prix normal' : 'السعر العادي'}: {selectedCarSpecial.priceDay.toLocaleString('fr-FR')} DZD/jour
                                 </p>
                               )}
                             </div>
@@ -1064,9 +1066,9 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                                   {lang === 'fr' ? 'Prix promotionnel' : 'السعر الترويجي'}
                                 </p>
                                 <p className="font-black text-2xl text-green-600">
-                                  {computedSpecialNewPrice.toLocaleString()} DZD/jour
+                                  {computedSpecialNewPrice.toLocaleString('fr-FR')} DZD/jour
                                   <span className="text-sm text-saas-text-muted line-through ml-3">
-                                    {parseFloat(specialOldPrice).toLocaleString()} DZD
+                                    {parseFloat(specialOldPrice).toLocaleString('fr-FR')} DZD
                                   </span>
                                 </p>
                               </div>
@@ -1359,14 +1361,22 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
               exit={{ opacity: 0, y: -10 }}
               className="bg-white rounded-[2rem] shadow-lg border border-saas-border overflow-hidden"
             >
-              <div className="p-6 border-b border-saas-border bg-linear-to-r from-blue-500 via-blue-600 to-blue-700 text-white">
+              {/* En-tête aux couleurs de la marque (noir + rouge), comme « Paramètres » */}
+              <div
+                className="p-6 border-b border-saas-border text-white"
+                style={{ background: 'linear-gradient(110deg, #08080A 0%, #1C1C22 55%, #8A0A1C 100%)' }}
+              >
                 <h2 className="text-2xl font-black uppercase tracking-tighter flex items-center gap-3">
-                  📞 {{fr: 'Paramètres de Contact', ar: 'إعدادات جهات الاتصال'}[lang]}
+                  {{fr: 'Paramètres de contact', ar: 'إعدادات جهات الاتصال'}[lang]}
                 </h2>
+                <p className="text-xs font-bold uppercase tracking-[0.2em] mt-1" style={{ color: '#FF4D52' }}>
+                  {{fr: 'Réseaux sociaux · Téléphone · Adresse', ar: 'الشبكات الاجتماعية · الهاتف · العنوان'}[lang]}
+                </p>
               </div>
 
-              <form onSubmit={handleSaveContacts} className="p-8 space-y-6">
-                <fieldset disabled={!can('web-mgmt','edit')} className="contents">
+              {/* L'espacement est porté par le fieldset (seul enfant du formulaire) */}
+              <form onSubmit={handleSaveContacts} className="p-5 sm:p-8">
+                <fieldset disabled={!can('web-mgmt','edit')} className="space-y-6 min-w-0">
                 {/* Facebook */}
                 <div className="space-y-2">
                   <label className="label-saas">👍 Facebook</label>
@@ -1440,7 +1450,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                     name="email"
                     value={contacts.email || ''}
                     onChange={handleContactChange}
-                    placeholder="contact@luxdrive.com"
+                    placeholder="contact@votre-agence.dz"
                     className="input-saas"
                   />
                 </div>
@@ -1500,8 +1510,8 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                 </p>
               </div>
 
-              <form onSubmit={handleSaveSettings} className="p-8 space-y-6">
-                <fieldset disabled={!can('web-mgmt','edit')} className="contents">
+              <form onSubmit={handleSaveSettings} className="p-5 sm:p-8">
+                <fieldset disabled={!can('web-mgmt','edit')} className="space-y-6 min-w-0">
                 {/* Website Name */}
                 <div className="space-y-2">
                   <label className="label-saas">🌐 {{fr: 'Nom du site web', ar: 'اسم الموقع'}[lang]}</label>

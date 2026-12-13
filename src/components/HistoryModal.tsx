@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Car, Language, VehicleExpense, ReservationDetails } from '../types';
-import { X, TrendingUp, TrendingDown, Wallet, Loader2, Trash, AlertCircle } from 'lucide-react';
+import { X, TrendingUp, TrendingDown, Wallet, Loader2, Trash, AlertCircle, CalendarClock, Receipt } from 'lucide-react';
 import { getVehicleExpenses, deleteVehicleExpense } from '../services/expenseService';
 import { ConfirmModal } from './ConfirmModal';
+import { useEscapeKey } from './ui/useEscapeKey';
 import { getVidangeAlert } from '../utils/vidangeAlerts';
 
 interface HistoryModalProps {
@@ -14,14 +15,32 @@ interface HistoryModalProps {
   lang: Language;
 }
 
+/** Libellé et couleur de chaque statut de réservation. */
+const STATUS_LABEL: Record<string, { fr: string; ar: string; cls: string }> = {
+  completed:  { fr: 'Terminée',   ar: 'منتهية',   cls: 'bg-green-100 text-green-800' },
+  terminated: { fr: 'Terminée',   ar: 'منتهية',   cls: 'bg-green-100 text-green-800' },
+  active:     { fr: 'En cours',   ar: 'جارية',    cls: 'bg-blue-100 text-blue-800' },
+  confirmed:  { fr: 'Confirmée',  ar: 'مؤكدة',    cls: 'bg-purple-100 text-purple-800' },
+  accepted:   { fr: 'Acceptée',   ar: 'مقبولة',   cls: 'bg-purple-100 text-purple-800' },
+  pending:    { fr: 'En attente', ar: 'قيد الانتظار', cls: 'bg-amber-100 text-amber-800' },
+  cancelled:  { fr: 'Annulée',    ar: 'ملغاة',    cls: 'bg-gray-100 text-gray-800' },
+};
+
+/** Montant d'une location : son total, sinon acompte + reste. Une annulée ne rapporte rien. */
+const revenueOf = (r: ReservationDetails): number =>
+  r.status === 'cancelled'
+    ? 0
+    : Number(r.totalPrice) || (Number(r.advancePayment) || 0) + (Number(r.remainingPayment) || 0);
+
 export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car, reservations, lang }) => {
-  console.log('HistoryModal opened for car:', car?.id, car?.brand, car?.model);
-  console.log('All reservations passed to HistoryModal:', reservations);
+  // Locations de ce véhicule. Une commande du site pas encore acceptée n'est
+  // pas une location : elle n'apparaît ni dans la liste ni dans les gains.
+  const carReservations = reservations.filter(
+    r => r.carId === car?.id && (r.status as string) !== 'website_reservation',
+  );
 
-  // Filter reservations for this car
-  const carReservations = reservations.filter(r => r.carId === car?.id);
-
-  console.log('Filtered car reservations:', carReservations);
+  // Échap ferme la fenêtre, comme les autres fenêtres du back-office.
+  useEscapeKey(isOpen, onClose);
 
   const [expenses, setExpenses] = useState<VehicleExpense[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -67,12 +86,12 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
   };
 
 
-  if (!isOpen) return null;
+  if (!isOpen || !car) return null;
 
   const vidangeAlert = car ? getVidangeAlert(car, expenses) : null;
 
   const totalExpenses = expenses.reduce((sum, e) => sum + e.cost, 0);
-  const totalGains = carReservations.reduce((sum, r) => sum + (r.advancePayment + r.remainingPayment), 0);
+  const totalGains = carReservations.reduce((sum, r) => sum + revenueOf(r), 0);
   const totalBenefits = totalGains - totalExpenses;
 
   // Helper function to get expiration status
@@ -138,7 +157,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
                 <p className={`text-xs mt-1 ${
                   vidangeAlert.status === 'overdue' ? 'text-red-600' : 'text-amber-600'
                 }`}>
-                  Kilométrage actuel: {vidangeAlert.currentMileage.toLocaleString()} KM | Prochaine vidange à: {vidangeAlert.nextVidangeKm.toLocaleString()} KM
+                  Kilométrage actuel: {vidangeAlert.currentMileage.toLocaleString('fr-FR')} KM | Prochaine vidange à: {vidangeAlert.nextVidangeKm.toLocaleString('fr-FR')} KM
                 </p>
               </div>
             </motion.div>
@@ -162,7 +181,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
               </div>
               <div>
                 <p className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Total Dépenses</p>
-                <p className="text-3xl font-black text-saas-danger-start">{totalExpenses.toLocaleString()} DZD</p>
+                <p className="text-3xl font-black text-saas-danger-start">{totalExpenses.toLocaleString('fr-FR')} DZD</p>
               </div>
             </div>
             <div className="bg-white p-6 rounded-3xl border border-saas-border flex items-center gap-5 shadow-sm group hover:border-saas-success-start/30 transition-all">
@@ -171,7 +190,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
               </div>
               <div>
                 <p className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Total Gains</p>
-                <p className="text-3xl font-black text-saas-success-start">{totalGains.toLocaleString()} DZD</p>
+                <p className="text-3xl font-black text-saas-success-start">{totalGains.toLocaleString('fr-FR')} DZD</p>
               </div>
             </div>
             <div className="bg-white p-6 rounded-3xl border border-saas-border flex items-center gap-5 shadow-sm group hover:border-saas-primary-via/30 transition-all">
@@ -180,7 +199,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
               </div>
               <div>
                 <p className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Bénéfices Nets</p>
-                <p className="text-3xl font-black text-saas-text-main">{totalBenefits.toLocaleString()} DZD</p>
+                <p className="text-3xl font-black text-saas-text-main">{totalBenefits.toLocaleString('fr-FR')} DZD</p>
               </div>
             </div>
           </div>
@@ -189,8 +208,8 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
             {/* Rentals History */}
             <div className="space-y-6">
               <h3 className="text-xs font-black text-saas-primary-via flex items-center gap-3 uppercase tracking-[0.2em]">
-                <span className="p-2 bg-saas-primary-via/10 rounded-lg">�</span>
-                Historique des Locations
+                <span className="p-2 bg-saas-primary-via/10 rounded-lg"><CalendarClock size={14} /></span>
+                {lang === 'fr' ? 'Historique des locations' : 'سجل الإيجارات'}
               </h3>
               <div className="space-y-4">
                 {carReservations.length === 0 ? (
@@ -234,18 +253,18 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
                             <div className="space-y-3">
                               <div className="flex justify-between items-center">
                                 <span className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Total Réservation</span>
-                                <span className="text-lg font-black text-saas-primary-via">{(res.advancePayment + res.remainingPayment).toLocaleString()} DZD</span>
+                                <span className="text-lg font-black text-saas-primary-via">{revenueOf(res).toLocaleString('fr-FR')} DZD</span>
                               </div>
                               {res.advancePayment > 0 && (
                                 <div className="flex justify-between items-center text-green-600">
                                   <span className="text-[10px] font-bold uppercase tracking-widest">Payé</span>
-                                  <span className="text-sm font-black">{res.advancePayment.toLocaleString()} DZD</span>
+                                  <span className="text-sm font-black">{res.advancePayment.toLocaleString('fr-FR')} DZD</span>
                                 </div>
                               )}
                               {res.remainingPayment > 0 && (
                                 <div className="flex justify-between items-center text-red-600">
                                   <span className="text-[10px] font-bold uppercase tracking-widest">Reste à payer</span>
-                                  <span className="text-sm font-black">{res.remainingPayment.toLocaleString()} DZD</span>
+                                  <span className="text-sm font-black">{res.remainingPayment.toLocaleString('fr-FR')} DZD</span>
                                 </div>
                               )}
                             </div>
@@ -256,18 +275,9 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
                             <div className="text-center">
                               <p className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Statut</p>
                               <span className={`inline-block px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wide mt-1 ${
-                                res.status === 'completed'
-                                  ? 'bg-green-100 text-green-800'
-                                  : res.status === 'active'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : res.status === 'confirmed'
-                                  ? 'bg-purple-100 text-purple-800'
-                                  : 'bg-gray-100 text-gray-800'
+                                STATUS_LABEL[res.status]?.cls ?? 'bg-gray-100 text-gray-800'
                               }`}>
-                                {res.status === 'completed' ? 'Terminée' :
-                                 res.status === 'active' ? 'Active' :
-                                 res.status === 'confirmed' ? 'Confirmée' :
-                                 res.status === 'pending' ? 'En attente' : res.status}
+                                {STATUS_LABEL[res.status]?.[lang === 'fr' ? 'fr' : 'ar'] ?? res.status}
                               </span>
                             </div>
                             <div className="text-center">
@@ -276,7 +286,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
                             </div>
                             <div className="text-center">
                               <p className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Total</p>
-                              <p className="text-sm font-black text-saas-success-start mt-1">+{(res.advancePayment + res.remainingPayment).toLocaleString()}</p>
+                              <p className="text-sm font-black text-saas-success-start mt-1">+{revenueOf(res).toLocaleString('fr-FR')}</p>
                             </div>
                           </div>
                         </motion.div>
@@ -290,8 +300,8 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
             {/* Expenses History */}
             <div className="space-y-6">
               <h3 className="text-xs font-black text-saas-secondary-via flex items-center gap-3 uppercase tracking-[0.2em]">
-                <span className="p-2 bg-saas-secondary-via/10 rounded-lg">�</span>
-                Dépenses
+                <span className="p-2 bg-saas-secondary-via/10 rounded-lg"><Receipt size={14} /></span>
+                {lang === 'fr' ? 'Dépenses' : 'المصاريف'}
               </h3>
               <div className="space-y-4">
                 {expenses.length === 0 ? (
@@ -358,7 +368,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
                           >
                             <Trash size={18} />
                           </button>
-                          <p className="text-base font-black text-saas-danger-start">-{e.cost.toLocaleString()} DZD</p>
+                          <p className="text-base font-black text-saas-danger-start">-{e.cost.toLocaleString('fr-FR')} DZD</p>
                         </div>
                       </div>
                     );
@@ -434,11 +444,11 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
                       <div className="space-y-3">
                         <div className="flex justify-between items-center">
                           <span className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Gains</span>
-                          <span className="text-sm font-black text-saas-success-start">+{data.gains.toLocaleString()} DZD</span>
+                          <span className="text-sm font-black text-saas-success-start">+{data.gains.toLocaleString('fr-FR')} DZD</span>
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest">Dépenses</span>
-                          <span className="text-sm font-black text-saas-danger-start">-{data.expenses.toLocaleString()} DZD</span>
+                          <span className="text-sm font-black text-saas-danger-start">-{data.expenses.toLocaleString('fr-FR')} DZD</span>
                         </div>
                         <div className="pt-3 border-t border-saas-border/50">
                           <div className="flex justify-between items-center">
@@ -446,7 +456,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, car
                             <span className={`text-sm font-black ${
                               data.net >= 0 ? 'text-saas-success-start' : 'text-saas-danger-start'
                             }`}>
-                              {data.net >= 0 ? '+' : ''}{data.net.toLocaleString()} DZD
+                              {data.net >= 0 ? '+' : ''}{data.net.toLocaleString('fr-FR')} DZD
                             </span>
                           </div>
                         </div>

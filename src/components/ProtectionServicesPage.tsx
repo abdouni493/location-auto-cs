@@ -202,7 +202,7 @@ const AssuranceCard: React.FC<{
         <div className="min-w-0">
           <h3 className="font-black text-saas-text-main truncate">{assurance.name}</h3>
           <p className="text-saas-primary-via font-black text-sm">
-            {assurance.pricePerDay.toLocaleString()} {t(lang, 'DA / jour', 'د.ج / يوم')}
+            {assurance.pricePerDay.toLocaleString('fr-FR')} {t(lang, 'DA / jour', 'د.ج / يوم')}
           </p>
         </div>
       </div>
@@ -559,7 +559,7 @@ const ServicesManager: React.FC<{ lang: Language }> = ({ lang }) => {
                     </div>
                   </div>
                   <span className="flex items-center gap-1 text-saas-primary-via font-black text-sm flex-shrink-0">
-                    <Tag size={13} /> {Number(s.price).toLocaleString()}
+                    <Tag size={13} /> {Number(s.price).toLocaleString('fr-FR')}
                   </span>
                 </div>
                 {s.description && (

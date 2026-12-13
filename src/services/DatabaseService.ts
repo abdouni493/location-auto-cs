@@ -49,14 +49,14 @@ export class DatabaseService {
       priceDay: Math.round(Number(dbCar.price_per_day)),
       priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
       priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
-      deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
+      deposit: Math.round(Number(dbCar.deposit) || 0), // 0 = pas de caution (jamais inventée)
       // Tarifs euros saisis par l'agence. `undefined` (et non 0) quand la colonne est
       // vide : c'est ce qui autorise le repli sur la conversion au taux courant.
       priceDayEur: eurOrUndefined(dbCar.price_day_eur),
       priceWeekEur: eurOrUndefined(dbCar.price_week_eur),
       priceMonthEur: eurOrUndefined(dbCar.price_month_eur),
       depositEur: eurOrUndefined(dbCar.deposit_eur),
-      images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
+      images: dbCar.image_url ? [dbCar.image_url] : [],
       mileage: dbCar.mileage || 0,
       // Conserve 'maintenance' si c'est ce que la DB contient ;
       // sinon on laisse 'disponible' comme valeur par défaut (sera recalculé par getCarsWithRealStatus).
@@ -271,7 +271,7 @@ export class DatabaseService {
       carId: res.car_id,
       brand: res.car?.brand || '',
       model: res.car?.model || '',
-      image: res.car?.image_url || 'https://picsum.photos/seed/car/400/300',
+      image: res.car?.image_url || '',
       departureDate: res.departure_date,
       returnDate: res.return_date,
       clientName: `${res.client?.first_name || ''} ${res.client?.last_name || ''}`,
@@ -355,7 +355,7 @@ export class DatabaseService {
     if (error) {
       if ((error.message || '').includes('is_hidden_from_site')) {
         throw new Error(
-          "La colonne is_hidden_from_site n'existe pas encore. Exécutez la migration supabase/migrations/20260702_offers_visibility.sql dans le SQL Editor de Supabase."
+          "La colonne is_hidden_from_site n'existe pas encore. Exécutez le script supabase_full_setup.sql dans le SQL Editor de Supabase."
         );
       }
       throw error;
@@ -1257,6 +1257,9 @@ export class DatabaseService {
       total_days: order.totalDays,
       total_price: order.totalPrice,
       additional_fees: order.servicesTotal,
+      // Rien n'est encore encaissé : tout le total reste à payer.
+      advance_payment: 0,
+      remaining_payment: order.totalPrice,
       status: 'website_reservation',
       source: 'website',
     };
@@ -1273,9 +1276,35 @@ export class DatabaseService {
 
   static async updateWebsiteOrderStatus(orderId: string, status: 'pending' | 'accepted' | 'confirmed' | 'processing' | 'completed' | 'cancelled'): Promise<void> {
     // Update reservation status (website orders are reservations)
+    const changes: Record<string, unknown> = { status };
+
+    // Une commande du site arrive sans aucun encaissement : à l'acceptation, son
+    // reste à payer doit être son total. Les bases où le correctif SQL n'a pas
+    // encore été exécuté l'ont enregistrée avec un reste de 0 — on le rétablit
+    // ici, sinon la fiche affiche « Reste à payer : 0 DA » et masque « Encaisser ».
+    if (status === 'pending') {
+      const { data: current } = await supabase
+        .from('reservations')
+        .select('total_price, advance_payment, remaining_payment, payment_currency, total_price_eur, payments:payments(id)')
+        .eq('id', orderId)
+        .maybeSingle();
+      const total = Number(current?.total_price) || 0;
+      const nothingCollected =
+        current &&
+        (Number(current.advance_payment) || 0) === 0 &&
+        (Number(current.remaining_payment) || 0) === 0 &&
+        (!Array.isArray(current.payments) || current.payments.length === 0);
+      if (nothingCollected && total > 0) {
+        changes.remaining_payment = total;
+        if (current.payment_currency === 'EUR' && current.total_price_eur != null) {
+          changes.remaining_payment_eur = current.total_price_eur;
+        }
+      }
+    }
+
     const { error } = await supabase
       .from('reservations')
-      .update({ status })
+      .update(changes)
       .eq('id', orderId);
 
     if (error) throw error;
@@ -1484,7 +1513,7 @@ export class DatabaseService {
     const msg = error?.message || '';
     if (msg.includes('column') && /label|discount_type|discount_value|start_date|end_date/.test(msg)) {
       return new Error(
-        "Colonnes d'offre spéciale manquantes. Exécutez la migration supabase/migrations/20260702_offers_visibility.sql dans le SQL Editor de Supabase."
+        "Colonnes d'offre spéciale manquantes. Exécutez le script supabase_full_setup.sql dans le SQL Editor de Supabase."
       );
     }
     return error;
@@ -2259,7 +2288,7 @@ export class DatabaseService {
     const msg = error?.message || '';
     if (msg.includes('promo_codes') || error?.code === '42P01') {
       return new Error(
-        "La table promo_codes n'existe pas encore. Exécutez la migration supabase/migrations/20260706_website_updates.sql dans le SQL Editor de Supabase."
+        "La table promo_codes n'existe pas encore. Exécutez le script supabase_full_setup.sql dans le SQL Editor de Supabase."
       );
     }
     return null;
@@ -2358,7 +2387,7 @@ export class DatabaseService {
       const msg = error.message || '';
       if (msg.includes('create_website_reservation')) {
         throw new Error(
-          "La fonction create_website_reservation n'existe pas encore. Exécutez la migration supabase/migrations/20260706_website_updates.sql dans le SQL Editor de Supabase."
+          "La fonction create_website_reservation n'existe pas encore. Exécutez le script supabase_full_setup.sql dans le SQL Editor de Supabase."
         );
       }
       if (msg.includes('PROMO_CODE_INVALID')) {

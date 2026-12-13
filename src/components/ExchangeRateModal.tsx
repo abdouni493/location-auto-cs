@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { X, Loader2, ArrowRightLeft, Euro } from 'lucide-react';
 import { Car, Language } from '../types';
 import { DEFAULT_EUR_RATE, roundEur, formatMoney } from '../utils/currency';
+import { useEscapeKey } from './ui/useEscapeKey';
 
 interface ExchangeRateModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ const t = (lang: Language, fr: string, ar: string) => (lang === 'fr' ? fr : ar);
 export const ExchangeRateModal: React.FC<ExchangeRateModalProps> = ({
   isOpen, onClose, cars, onApply, lang, initialRate,
 }) => {
+  useEscapeKey(isOpen, onClose);
   const [rateInput, setRateInput] = useState<string>('');
   const [isApplying, setIsApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);

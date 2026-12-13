@@ -36,6 +36,7 @@ import {
 } from './ui';
 
 import { usePermissions } from '../permissions';
+import { CarPicture } from './ui/CarPicture';
 /**
  * Force a phone number (or any latin/number string) to render strictly left-to-right,
  * even inside an RTL (Arabic) document, so it prints in the same order as the French layout.
@@ -231,8 +232,8 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
             priceDay: Math.round(Number(dbCar.price_per_day)),
             priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
             priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
-            deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
-            images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
+            deposit: Math.round(Number(dbCar.deposit) || 0), // 0 = pas de caution (jamais inventée)
+            images: dbCar.image_url ? [dbCar.image_url] : [],
             mileage: dbCar.mileage || 0,
             status: (dbCar.status || 'disponible') as 'disponible' | 'louer' | 'maintenance' | 'available',
           }));
@@ -336,6 +337,14 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
         selectedId: selectedReservation.id
       };
       localStorage.setItem('plannerViewState', JSON.stringify(viewState));
+    }
+  }, [currentView, selectedReservation?.id]);
+
+  // Une fiche, une modification ou une création s'ouvre en haut de page : sinon
+  // elle s'affichait à la hauteur de la carte cliquée, en-tête et actions masqués.
+  useEffect(() => {
+    if (currentView === 'details' || currentView === 'edit' || currentView === 'create') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, [currentView, selectedReservation?.id]);
 
@@ -466,7 +475,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
         </div>
         
         <div class="footer">
-          <p>${lang === 'fr' ? 'Document généré le' : 'تم إنشاء المستند في'} ${new Date().toLocaleString()}</p>
+          <p>${lang === 'fr' ? 'Document généré le' : 'تم إنشاء المستند في'} ${new Date().toLocaleString('fr-FR')}</p>
         </div>
       </body>
       </html>
@@ -868,20 +877,12 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
               >
                 {/* Car Image */}
                 <div className="relative h-48 overflow-hidden bg-gradient-to-br from-saas-bg to-gray-100">
-                  {car.images && car.images[0] ? (
-                    <img 
-                      src={car.images[0]} 
-                      alt={`${car.brand} ${car.model}`}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://picsum.photos/seed/car/400/300';
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-saas-text-muted">
-                      <CarIcon size={48} />
-                    </div>
-                  )}
+                  <CarPicture
+                    src={car.images?.[0]}
+                    alt={`${car.brand} ${car.model}`}
+                    className="w-full h-full group-hover:scale-110 transition-transform duration-300"
+                    iconSize={48}
+                  />
                   {/* Status Badge */}
                   <div className="absolute top-3 right-3">
                     <motion.div
@@ -913,7 +914,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div className="flex items-center gap-2 bg-saas-bg p-2 rounded-lg">
                       <Gauge className="w-4 h-4 text-saas-primary-via" />
-                      <span className="font-medium">{car.mileage.toLocaleString()} km</span>
+                      <span className="font-medium">{car.mileage.toLocaleString('fr-FR')} km</span>
                     </div>
                     <div className="flex items-center gap-2 bg-saas-bg p-2 rounded-lg">
                       <Fuel className="w-4 h-4 text-saas-primary-via" />
@@ -932,7 +933,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                         {lang === 'fr' ? 'Par jour' : 'في اليوم'}
                       </span>
                       <span className="font-black text-saas-primary-via">
-                        {car.priceDay.toLocaleString()} DA
+                        {car.priceDay.toLocaleString('fr-FR')} DA
                       </span>
                     </div>
                     <div className="flex justify-between items-center">
@@ -940,7 +941,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                         {lang === 'fr' ? 'Dépôt' : 'الإيداع'}
                       </span>
                       <span className="font-bold text-amber-600">
-                        {car.deposit.toLocaleString()} DA
+                        {car.deposit.toLocaleString('fr-FR')} DA
                       </span>
                     </div>
                   </div>
@@ -1064,11 +1065,11 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
           >
             {/* Car Image */}
             <div className="relative h-44 overflow-hidden rounded-t-2xl">
-              <img
-                src={reservation.car.images?.[0] || 'https://picsum.photos/seed/car/400/300'}
+              <CarPicture
+                src={reservation.car.images?.[0]}
                 alt={`${reservation.car.brand} ${reservation.car.model}`}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                referrerPolicy="no-referrer"
+                className="w-full h-full group-hover:scale-105 transition-transform duration-700"
+                iconSize={44}
               />
               {/* Dégradé pour la lisibilité du texte superposé. Il descend jusqu'au
                   noir : en carbone la photo doit fondre dans la carte, pas s'arrêter
@@ -1147,11 +1148,11 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                 <div className="flex items-center justify-between mb-3">
                   <div>
                     <div className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{lang === 'fr' ? 'Total Réservation' : 'الإجمالي'}</div>
-                    <div className="text-xl font-black text-saas-text-main">{displayTotalPrice.toLocaleString()} <span className="text-xs font-bold text-saas-text-muted">{lang === 'fr' ? 'DA' : 'د.ج'}</span></div>
+                    <div className="text-xl font-black text-saas-text-main">{displayTotalPrice.toLocaleString('fr-FR')} <span className="text-xs font-bold text-saas-text-muted">{lang === 'fr' ? 'DA' : 'د.ج'}</span></div>
                   </div>
                   <div className="text-right">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{lang === 'fr' ? 'Payé' : 'مدفوع'}</div>
-                    <div className="text-lg font-black text-emerald-600">{paidAmount.toLocaleString()} <span className="text-xs font-bold text-emerald-600/70">{lang === 'fr' ? 'DA' : 'د.ج'}</span></div>
+                    <div className="text-lg font-black text-emerald-600">{paidAmount.toLocaleString('fr-FR')} <span className="text-xs font-bold text-emerald-600/70">{lang === 'fr' ? 'DA' : 'د.ج'}</span></div>
                   </div>
                 </div>
 
@@ -1164,7 +1165,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
 
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-saas-text-muted">{lang === 'fr' ? 'Reste à payer' : 'المتبقي'}</span>
-                  <span className={`font-black ${remainingAmount === 0 ? 'text-emerald-600' : 'text-red-600'}`}>{remainingAmount.toLocaleString()} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
+                  <span className={`font-black ${remainingAmount === 0 ? 'text-emerald-600' : 'text-red-600'}`}>{remainingAmount.toLocaleString('fr-FR')} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
                 </div>
               </div>
 
@@ -1599,582 +1600,6 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
   );
 };
 
-// Utility function to get initial elements based on document type
-const getInitialElements = (type: string, reservation: ReservationDetails, lang: Language = 'fr') => {
-  const baseElements = {
-    logo: { x: 50, y: 50, width: 100, height: 100 },
-    signatureText1: { x: 50, y: 600, text: 'Signature et cachet de l\'Agence', fontSize: 14, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-    signatureText2: { x: 300, y: 600, text: 'Signature de client', fontSize: 14, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' }
-  };
-
-  if (type === 'payment' || type === 'receipt' || type === 'versement') {
-    // Receipt template - calculate total paid from payments array
-    const totalPaid = reservation.payments?.reduce((sum, p) => sum + p.amount, 0) || reservation.advancePayment || 0;
-    const remaining = Math.max(0, reservation.totalPrice - totalPaid);
-    
-    // Receipt template
-    return {
-      ...baseElements,
-      title: { x: 200, y: 50, text: lang === 'fr' ? 'payement' : 'إيصال الدفع', fontSize: 24, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'center', backgroundColor: 'transparent' },
-      receiptNumber: { x: 50, y: 150, text: `N° ${reservation.id}`, fontSize: 14, fontFamily: 'Arial', color: '#333333', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      receiptDate: { x: 50, y: 180, text: `${lang === 'fr' ? 'Date:' : 'التاريخ:'} ${new Date().toLocaleDateString('fr-FR')}`, fontSize: 14, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientLabel: { x: 50, y: 220, text: lang === 'fr' ? 'Client:' : 'العميل:', fontSize: 14, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientName: { x: 150, y: 220, text: `${reservation.client.firstName} ${reservation.client.lastName}`, fontSize: 14, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientPhone: { x: 50, y: 245, text: `${lang === 'fr' ? 'Téléphone:' : 'الهاتف:'} ${reservation.client.phone}`, fontSize: 12, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      carLabel: { x: 50, y: 280, text: lang === 'fr' ? 'Véhicule:' : 'المركبة:', fontSize: 14, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      carInfo: { x: 50, y: 305, text: `${reservation.car.brand} ${reservation.car.model} - ${reservation.car.registration}`, fontSize: 13, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      rentalPeriod: { x: 50, y: 330, text: `${lang === 'fr' ? 'Période:' : 'الفترة:'} ${reservation.step1.departureDate} ${lang === 'fr' ? 'au' : 'إلى'} ${reservation.step1.returnDate}`, fontSize: 13, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      totalLabel: { x: 50, y: 380, text: lang === 'fr' ? 'Total:' : 'الإجمالي:', fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      totalAmount: { x: 200, y: 380, text: `${reservation.totalPrice.toLocaleString()} ${lang === 'fr' ? 'DA' : 'د.ج'}`, fontSize: 16, fontFamily: 'Arial', color: '#0066cc', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      paidLabel: { x: 50, y: 410, text: lang === 'fr' ? 'Montant payé:' : 'المبلغ المدفوع:', fontSize: 14, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      paidAmount: { x: 200, y: 410, text: `${totalPaid.toLocaleString()} ${lang === 'fr' ? 'DA' : 'د.ج'}`, fontSize: 14, fontFamily: 'Arial', color: '#00aa00', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      remainingLabel: { x: 50, y: 440, text: lang === 'fr' ? 'Reste à payer:' : 'المبلغ المتبقي:', fontSize: 14, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      remainingAmount: { x: 200, y: 440, text: `${remaining.toLocaleString()} ${lang === 'fr' ? 'DA' : 'د.ج'}`, fontSize: 14, fontFamily: 'Arial', color: '#cc0000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-    };
-  } else if (type === 'invoice' || type === 'facture') {
-    // Facture/Invoice - like versement with full details
-    const subtotal = reservation.totalPrice;
-    const tvaRate = reservation.tvaApplied ? 0.19 : 0;
-    const tvaAmount = subtotal * tvaRate;
-    const caution = reservation.deposit || 0;
-    const totalPaid = reservation.payments?.reduce((sum, payment) => sum + payment.amount, 0) || reservation.advancePayment || 0;
-    const remaining = subtotal - totalPaid;
-
-    return {
-      ...baseElements,
-      title: { x: 200, y: 70, text: lang === 'fr' ? 'FACTURE' : 'الفاتورة', fontSize: 26, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'center', backgroundColor: 'transparent' },
-      invoiceNumber: { x: 50, y: 165, text: `${lang === 'fr' ? 'N° Facture:' : 'رقم الفاتورة:'} ${reservation.id}`, fontSize: 13, fontFamily: 'Arial', color: '#333333', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      invoiceDate: { x: 300, y: 165, text: `${lang === 'fr' ? 'Date:' : 'التاريخ:'} ${new Date().toLocaleDateString('fr-FR')}`, fontSize: 13, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      clientSectionTitle: { x: 50, y: 205, text: lang === 'fr' ? '👤 INFORMATIONS CLIENT' : '👤 معلومات العميل', fontSize: 14, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'underline', textAlign: 'left', backgroundColor: 'transparent' },
-      clientNameLabel: { x: 50, y: 240, text: lang === 'fr' ? 'Nom:' : 'الاسم:', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientName: { x: 130, y: 240, text: `${reservation.client.firstName} ${reservation.client.lastName}`, fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientPhoneLabel: { x: 50, y: 260, text: lang === 'fr' ? 'Téléphone:' : 'الهاتف:', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientPhone: { x: 130, y: 260, text: reservation.client.phone || 'N/A', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientAddressLabel: { x: 50, y: 280, text: lang === 'fr' ? 'Adresse:' : 'العنوان:', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientAddress: { x: 130, y: 280, text: reservation.client.completeAddress || 'N/A', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleSectionTitle: { x: 50, y: 320, text: lang === 'fr' ? '🚗 INFORMATIONS VÉHICULE' : '🚗 معلومات المركبة', fontSize: 14, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'underline', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleBrandLabel: { x: 50, y: 350, text: lang === 'fr' ? 'Marque & Modèle:' : 'العلامة والطراز:', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleInfo: { x: 180, y: 350, text: `${reservation.car.brand} ${reservation.car.model}`, fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleRegLabel: { x: 50, y: 370, text: lang === 'fr' ? 'Immatriculation:' : 'رقم التسجيل:', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleReg: { x: 180, y: 370, text: reservation.car.registration || 'N/A', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      rentalPeriodLabel: { x: 50, y: 390, text: lang === 'fr' ? 'Période:' : 'الفترة:', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      rentalPeriod: { x: 180, y: 390, text: `${reservation.step1.departureDate} ${lang === 'fr' ? 'au' : 'إلى'} ${reservation.step1.returnDate}`, fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      tarificationSectionTitle: { x: 50, y: 430, text: lang === 'fr' ? '📋 TARIFICATION' : '📋 التسعير', fontSize: 14, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'underline', textAlign: 'left', backgroundColor: 'transparent' },
-      basePriceLabel: { x: 50, y: 465, text: lang === 'fr' ? 'Prix:' : 'السعر:', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      basePrice: { x: 280, y: 465, text: `${subtotal.toLocaleString()} ${lang === 'fr' ? 'DA' : 'د.ج'}`, fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      cautionSectionTitle: { x: 50, y: 510, text: lang === 'fr' ? '🛡️ CAUTION' : '🛡️ الكفالة', fontSize: 14, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'underline', textAlign: 'left', backgroundColor: 'transparent' },
-      cautionAmountLabel: { x: 50, y: 540, text: lang === 'fr' ? 'Montant:' : 'المبلغ:', fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      cautionAmount: { x: 280, y: 540, text: `${caution.toLocaleString()} ${lang === 'fr' ? 'DA' : 'د.ج'}`, fontSize: 12, fontFamily: 'Arial', color: '#cc6600', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      paymentSectionTitle: { x: 50, y: 585, text: lang === 'fr' ? '💳 PAIEMENT' : '💳 الدفع', fontSize: 14, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'underline', textAlign: 'left', backgroundColor: 'transparent' },
-      totalLabel: { x: 50, y: 620, text: lang === 'fr' ? 'Total:' : 'الإجمالي:', fontSize: 13, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      totalAmount: { x: 280, y: 620, text: `${subtotal.toLocaleString()} ${lang === 'fr' ? 'DA' : 'د.ج'}`, fontSize: 13, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      paidLabel: { x: 50, y: 645, text: lang === 'fr' ? 'Payé:' : 'المدفوع:', fontSize: 13, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      paidAmount: { x: 280, y: 645, text: `${totalPaid.toLocaleString()} ${lang === 'fr' ? 'DA' : 'د.ج'}`, fontSize: 13, fontFamily: 'Arial', color: '#00aa00', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      remainingLabel: { x: 50, y: 670, text: lang === 'fr' ? 'Reste:' : 'المتبقي:', fontSize: 13, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      remainingAmount: { x: 280, y: 670, text: `${remaining.toLocaleString()} ${lang === 'fr' ? 'DA' : 'د.ج'}`, fontSize: 13, fontFamily: 'Arial', color: remaining > 0 ? '#cc0000' : '#00aa00', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      footerText: { x: 150, y: 720, text: lang === 'fr' ? 'Merci' : 'شكراً', fontSize: 12, fontFamily: 'Arial', color: '#666666', fontWeight: 'italic', fontStyle: 'normal', textDecoration: 'none', textAlign: 'center', backgroundColor: 'transparent' },
-    };
-  } else if (type === 'quote' || type === 'devis') {
-    // Quote/Devis template - Improved design with colors and better organization
-    return {
-      ...baseElements,
-      title: { x: 200, y: 50, text: lang === 'fr' ? 'DEVIS' : 'عرض أسعار', fontSize: 26, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'center', backgroundColor: 'transparent' },
-
-      // Quote header with better styling - positioned below logo
-      quoteNumber: { x: 50, y: 165, text: `${lang === 'fr' ? 'N° Devis:' : 'رقم عرض السعر:'} ${reservation.id}`, fontSize: 14, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      quoteDate: { x: 300, y: 165, text: `${lang === 'fr' ? 'Date:' : 'التاريخ:'} ${new Date().toLocaleDateString('fr-FR')}`, fontSize: 13, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-
-      // Vehicle Specifications Section - Blue theme
-      vehicleSpecsTitle: { x: 50, y: 210, text: lang === 'fr' ? '🚗 SPÉCIFICATIONS DU VÉHICULE' : '🚗 مواصفات المركبة', fontSize: 13, fontFamily: 'Arial', color: '#FFFFFF', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: '#1a3a52', padding: '6px 8px' },
-      
-      vehicleBrandModelLabel: { x: 50, y: 240, text: lang === 'fr' ? 'Marque/Modèle:' : 'العلامة/الطراز:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleBrandModel: { x: 200, y: 240, text: `${reservation.car.brand} ${reservation.car.model}`, fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      
-      vehicleCodeLabel: { x: 50, y: 263, text: lang === 'fr' ? 'Code Véhicule:' : 'رمز المركبة:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleCode: { x: 200, y: 263, text: `${reservation.id.substring(0, 5)}`, fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      
-      vehicleRegistrationLabel: { x: 50, y: 286, text: lang === 'fr' ? 'Immatricule:' : 'لوحة الترخيص:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleRegistration: { x: 200, y: 286, text: reservation.car.registration || 'N/A', fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      
-      vehicleColorLabel: { x: 50, y: 309, text: lang === 'fr' ? 'Couleur:' : 'اللون:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleColor: { x: 200, y: 309, text: reservation.car.color || 'N/A', fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      
-      vehicleClassLabel: { x: 50, y: 332, text: lang === 'fr' ? 'Classe:' : 'الفئة:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleClass: { x: 200, y: 332, text: lang === 'fr' ? 'Véhicule Touristique' : 'مركبة سياحية', fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      
-      vehicleCharacteristicsLabel: { x: 50, y: 355, text: lang === 'fr' ? 'Caractéristiques:' : 'الخصائص:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      vehicleCharacteristics: { x: 200, y: 355, text: reservation.car.energy || 'N/A', fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      
-      fuelTypeLabel: { x: 50, y: 378, text: lang === 'fr' ? 'Carburant:' : 'الوقود:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      fuelType: { x: 200, y: 378, text: reservation.car.energy === 'Essence' ? (lang === 'fr' ? 'Sans plomb' : 'بدون رصاص') : reservation.car.energy, fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      
-      currentMileageLabel: { x: 50, y: 401, text: lang === 'fr' ? 'Kilométrage:' : 'الكيلومتراج:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      currentMileage: { x: 200, y: 401, text: `${reservation.car.mileage || 'N/A'} km`, fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      
-      serialNumberLabel: { x: 50, y: 424, text: lang === 'fr' ? 'N° Série:' : 'رقم السلسلة:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      serialNumber: { x: 200, y: 424, text: reservation.car.vin || 'N/A', fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-
-      // Rental Conditions and Pricing Section - Green theme
-      rentalConditionsTitle: { x: 50, y: 465, text: lang === 'fr' ? '📋 CONDITIONS DE LOCATION & TARIFICATION' : '📋 شروط التأجير والتسعير', fontSize: 13, fontFamily: 'Arial', color: '#FFFFFF', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: '#2d7a4d' },
-      
-      dailyPriceLabel: { x: 50, y: 495, text: lang === 'fr' ? 'Prix Journalier:' : 'السعر اليومي:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      dailyPrice: { x: 280, y: 495, text: `${reservation.car.priceDay?.toLocaleString() || '7000,00'} DA`, fontSize: 12, fontFamily: 'Arial', color: '#2d7a4d', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      
-      numberOfDaysLabel: { x: 50, y: 518, text: lang === 'fr' ? 'Nombre de Jours:' : 'عدد الأيام:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      numberOfDays: { x: 280, y: 518, text: `${reservation.totalDays} ${lang === 'fr' ? 'jour(s)' : 'يوم'}`, fontSize: 12, fontFamily: 'Arial', color: '#2d7a4d', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      
-      rentalPeriodLabel: { x: 50, y: 541, text: lang === 'fr' ? 'Période:' : 'الفترة:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      rentalPeriod: { x: 280, y: 541, text: `${reservation.step1.departureDate} → ${reservation.step1.returnDate}`, fontSize: 11, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      
-      totalHTLabel: { x: 50, y: 570, text: lang === 'fr' ? 'Sous-Total:' : 'الإجمالي الجزئي:', fontSize: 13, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      totalHT: { x: 280, y: 570, text: `${reservation.totalPrice.toLocaleString()} DA`, fontSize: 13, fontFamily: 'Arial', color: '#2d7a4d', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-      
-      totalTTCLabel: { x: 50, y: 595, text: lang === 'fr' ? 'Montant Total:' : 'المبلغ الإجمالي:', fontSize: 14, fontFamily: 'Arial', color: '#FFFFFF', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: '#2d7a4d' },
-      totalTTC: { x: 280, y: 595, text: `${reservation.totalPrice.toLocaleString()} DA`, fontSize: 14, fontFamily: 'Arial', color: '#FFFFFF', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: '#2d7a4d' },
-      
-      numberOfVehiclesLabel: { x: 50, y: 630, text: lang === 'fr' ? 'Nombre de Véhicules:' : 'عدد المركبات:', fontSize: 12, fontFamily: 'Arial', color: '#1a3a52', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      numberOfVehicles: { x: 280, y: 630, text: '01', fontSize: 12, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'right', backgroundColor: 'transparent' },
-
-      // Equipment and Accessories Checklist - Orange theme
-      checklistTitle: { x: 50, y: 670, text: lang === 'fr' ? '✓ ÉQUIPEMENTS & ACCESSOIRES' : '✓ المعدات والملحقات', fontSize: 13, fontFamily: 'Arial', color: '#FFFFFF', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: '#cc6600' },
-      checklistItems: { x: 50, y: 700, text: reservation.departureInspection?.inspectionItems?.map(item =>
-        `${item.name}: ${item.checked ? '✓' : '✗'}`
-      ).join('\n') || 'Roues de secours: ✓\nTriangle de signalisation: ✓\nCric: ✓\nClé de roue: ✓\nExtincteur: ✓\nCeintures de sécurité: ✓\nFeux de route: ✓\nPneus: ✓\nFreins: ✓\nClimatisation: ✓\nIntérieur propre: ✓', fontSize: 11, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-
-      // Signatures
-      agencySignatureText: { x: 50, y: 905, text: lang === 'fr' ? 'Signature et cachet de l\'Agence' : 'توقيع وختم الوكالة', fontSize: 11, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientSignatureText: { x: 300, y: 905, text: lang === 'fr' ? 'Signature du Client' : 'توقيع العميل', fontSize: 11, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-    };
-  } else if (type === 'contract') {
-    // Contract template - Load from database, fallback to default
-    // Note: This returns a basic structure; the actual template from database will be loaded in the component
-    return {
-      logo: { x: 50, y: 50, width: 90, height: 90 },
-      title: { x: 50, y: 160, text: 'Contrat de Location / عقد الإيجار', fontSize: 22, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'center', backgroundColor: 'transparent' },
-      client_name: { x: 80, y: 140, text: `${reservation.client.firstName} ${reservation.client.lastName}`, fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      car_model: { x: 80, y: 180, text: `${reservation.car.brand} ${reservation.car.model}`, fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      rental_dates: { x: 80, y: 220, text: `${reservation.step1.departureDate} - ${reservation.step1.returnDate}`, fontSize: 12, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      price_total: { x: 80, y: 260, text: `${reservation.totalPrice.toLocaleString()} DA`, fontSize: 14, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      signature_line: { x: 80, y: 450, text: '_________________________________', fontSize: 10, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-    };
-  } else {
-    // Engagement template - include logo and agency name with actual settings
-    const isPassport = reservation.client.documentType === 'passport';
-    const documentText = isPassport ? 'Avoir déposé mon passeport' : 'Avoir déposé ma carte d\'identité';
-    const documentNumber = isPassport ? 
-      (reservation.client.documentNumber || 'N/A') : 
-      (reservation.client.idCardNumber || 'N/A');
-    const documentDeliveryDate = isPassport ?
-      (reservation.client.documentDeliveryDate || reservation.client.licenseDeliveryDate) :
-      (reservation.client.licenseDeliveryDate || reservation.client.documentDeliveryDate);
-    const documentDeliveryPlace = isPassport ?
-      (reservation.client.documentDeliveryAddress || reservation.client.wilaya) :
-      (reservation.client.licenseDeliveryPlace || reservation.client.wilaya);
-
-    return {
-      logo: { x: 50, y: 50, width: 100, height: 100 },
-      agenceName: { x: 200, y: 100, text: 'LuxDrive Premium Car Rental', fontSize: 18, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      title: { x: 200, y: 50, text: 'Engagement', fontSize: 24, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      introText: { x: 50, y: 150, text: 'Je soussigne[e] Mrs/Mme:', fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      clientName: { x: 250, y: 150, text: `${reservation.client.firstName} ${reservation.client.lastName}`, fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      passportText: { x: 50, y: 200, text: documentText, fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      passportNumber: { x: 50, y: 250, text: `N° ${documentNumber} Délivré le ${documentDeliveryDate ? new Date(documentDeliveryDate).toLocaleDateString('fr-FR') : 'N/A'} A ${documentDeliveryPlace || 'N/A'}`, fontSize: 14, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      agenceText: { x: 50, y: 300, text: 'Au niveau de votre agence de location de voiture le', fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      currentDate: { x: 50, y: 350, text: new Date().toLocaleDateString('fr-FR'), fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      contractText: { x: 50, y: 400, text: `Contrat N° ${reservation.id}`, fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      cautionText: { x: 50, y: 450, text: 'Comme caution pour location du véhicule', fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      carInfo: { x: 50, y: 500, text: `Marque ${reservation.car.brand} ${reservation.car.model} Immatric ${reservation.car.registration}`, fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      datesText: { x: 50, y: 550, text: `Du ${new Date(reservation.step1.departureDate).toLocaleDateString('fr-FR')} Au ${new Date(reservation.step1.returnDate).toLocaleDateString('fr-FR')}`, fontSize: 16, fontFamily: 'Arial', color: '#000000', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      signatureText1: { x: 50, y: 600, text: 'Signature et cachet de l\'Agence', fontSize: 14, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
-      signatureText2: { x: 300, y: 600, text: 'Signature de client', fontSize: 14, fontFamily: 'Arial', color: '#666666', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' }
-    };
-  }
-};
-
-// Utility function to generate personalized print content
-const generatePersonalizedContent = (elements: any, newTextElements: any[], reservation: ReservationDetails, type: string, lang: Language = 'fr', agencySettings?: any) => {
-  const renderElement = (key: string, elementData: any) => {
-    if (!elementData) return '';
-    const x = elementData.x ?? 0;
-    const y = elementData.y ?? 0;
-    const fontSize = elementData.fontSize ?? 12;
-    const fontFamily = elementData.fontFamily ?? 'Arial';
-    const color = elementData.color ?? '#000000';
-    const fontWeight = elementData.fontWeight ?? 'normal';
-    const fontStyle = elementData.fontStyle ?? 'normal';
-    const textDecoration = elementData.textDecoration ?? 'none';
-    const textAlign = elementData.textAlign ?? 'left';
-    const backgroundColor = elementData.backgroundColor ?? 'transparent';
-    const text = elementData.text ?? '';
-    const maxWidth = elementData.maxWidth ? `max-width: ${elementData.maxWidth}px; word-wrap: break-word;` : '';
-    
-    return `<div class="draggable" style="position: absolute; left: ${x}px; top: ${y}px; font-size: ${fontSize}px; font-family: ${fontFamily}; color: ${color}; font-weight: ${fontWeight}; font-style: ${fontStyle}; text-decoration: ${textDecoration}; text-align: ${textAlign}; background-color: ${backgroundColor}; ${backgroundColor !== 'transparent' ? 'padding: 4px 8px;' : ''} ${maxWidth}">
-      ${text}
-    </div>`;
-  };
-
-  let bodyContent = '';
-  
-  // Logo and Agency Name - use actual settings for engagement, payment, invoice, facture, quote, devis, contract, inspection types, always display logo
-  if (type === 'engagement' || type === 'payment' || type === 'receipt' || type === 'invoice' || type === 'facture' || type === 'quote' || type === 'devis' || type === 'contract' || type === 'inspection') {
-    // For engagement, payment, invoice, facture, contract, devis and inspection documents, use actual logo and agency name from settings
-    if (elements.logo) {
-      if (agencySettings?.logo) {
-        bodyContent += `<div class="draggable logo" style="position: absolute; left: ${elements.logo.x || 50}px; top: ${elements.logo.y || 50}px; width: ${elements.logo.width || 100}px; height: ${elements.logo.height || 100}px;">
-          <img src="${agencySettings.logo}" alt="Logo" style="width: 100%; height: 100%; object-fit: contain;" />
-        </div>`;
-      } else {
-        // Fallback placeholder logo
-        bodyContent += `<div class="draggable logo" style="position: absolute; left: ${elements.logo.x || 50}px; top: ${elements.logo.y || 50}px; width: ${elements.logo.width || 100}px; height: ${elements.logo.height || 100}px;">
-          <img src="https://via.placeholder.com/100x100/007bff/ffffff?text=AGENCY" alt="Logo" style="width: 100%; height: 100%; object-fit: contain;" />
-        </div>`;
-      }
-    }
-    
-    bodyContent += renderElement('title', elements.title);
-    
-    if (elements.agenceName) {
-      if (agencySettings?.name) {
-        // Override the text with actual agency name
-        const agenceElement = { ...elements.agenceName, text: agencySettings.name };
-        bodyContent += renderElement('agenceName', agenceElement);
-      } else {
-        bodyContent += renderElement('agenceName', elements.agenceName);
-      }
-    }
-  } else {
-    // For other types, use the standard logo and agency name
-    if (elements.logo) {
-      bodyContent += `<div class="draggable logo" style="position: absolute; left: ${elements.logo.x || 50}px; top: ${elements.logo.y || 50}px; width: ${elements.logo.width || 100}px; height: ${elements.logo.height || 100}px;">
-        <img src="https://via.placeholder.com/100x100/007bff/ffffff?text=AGENCY" alt="Logo" style="width: 100%; height: 100%; object-fit: contain;" />
-      </div>`;
-    }
-    
-    bodyContent += renderElement('title', elements.title);
-    bodyContent += renderElement('agenceName', elements.agenceName);
-  }
-
-  // Type-specific content
-  if (type === 'payment' || type === 'receipt') {
-    // Receipt content
-    bodyContent += renderElement('receiptNumber', elements.receiptNumber);
-    bodyContent += renderElement('receiptDate', elements.receiptDate);
-    bodyContent += renderElement('clientLabel', elements.clientLabel);
-    bodyContent += renderElement('clientName', elements.clientName);
-    bodyContent += renderElement('clientPhone', elements.clientPhone);
-    bodyContent += renderElement('carLabel', elements.carLabel);
-    bodyContent += renderElement('carInfo', elements.carInfo);
-    bodyContent += renderElement('rentalPeriod', elements.rentalPeriod);
-    bodyContent += renderElement('totalLabel', elements.totalLabel);
-    bodyContent += renderElement('totalAmount', elements.totalAmount);
-    bodyContent += renderElement('paidLabel', elements.paidLabel);
-    bodyContent += renderElement('paidAmount', elements.paidAmount);
-    bodyContent += renderElement('remainingLabel', elements.remainingLabel);
-    bodyContent += renderElement('remainingAmount', elements.remainingAmount);
-  } else if (type === 'versement') {
-    // Versement (payment receipt) content - same as payment/receipt
-    // Add logo
-    if (elements.logo) {
-      const logoUrl = agencySettings?.logo || 'https://via.placeholder.com/100x100/007bff/ffffff?text=AGENCY';
-      bodyContent += `<div class="draggable logo" style="position: absolute; left: ${elements.logo.x || 50}px; top: ${elements.logo.y || 50}px; width: ${elements.logo.width || 100}px; height: ${elements.logo.height || 100}px;">
-        <img src="${logoUrl}" alt="Logo" style="width: 100%; height: 100%; object-fit: contain;" />
-      </div>`;
-    }
-    
-    // Add title
-    bodyContent += renderElement('title', elements.title);
-    
-    // Add agency name
-    if (elements.agenceName) {
-      const agenceElement = agencySettings?.name ? { ...elements.agenceName, text: agencySettings.name } : elements.agenceName;
-      bodyContent += renderElement('agenceName', agenceElement);
-    }
-    
-    // Add a separator line
-    bodyContent += `<div style="position: absolute; left: 50px; top: 180px; width: 500px; border-top: 2px solid #333333;"></div>`;
-    
-    // Add all receipt details
-    bodyContent += renderElement('receiptNumber', elements.receiptNumber);
-    bodyContent += renderElement('receiptDate', elements.receiptDate);
-    bodyContent += renderElement('clientLabel', elements.clientLabel);
-    bodyContent += renderElement('clientName', elements.clientName);
-    bodyContent += renderElement('clientPhone', elements.clientPhone);
-    bodyContent += renderElement('carLabel', elements.carLabel);
-    bodyContent += renderElement('carInfo', elements.carInfo);
-    bodyContent += renderElement('rentalPeriod', elements.rentalPeriod);
-    
-    // Add another separator before financial details
-    bodyContent += `<div style="position: absolute; left: 50px; top: 365px; width: 500px; border-top: 2px solid #cccccc;"></div>`;
-    
-    // Add financial details with better styling
-    bodyContent += renderElement('totalLabel', elements.totalLabel);
-    bodyContent += renderElement('totalAmount', elements.totalAmount);
-    bodyContent += renderElement('paidLabel', elements.paidLabel);
-    bodyContent += renderElement('paidAmount', elements.paidAmount);
-    bodyContent += renderElement('remainingLabel', elements.remainingLabel);
-    bodyContent += renderElement('remainingAmount', elements.remainingAmount);
-  } else if (type === 'invoice' || type === 'facture') {
-    // Invoice content
-    bodyContent += renderElement('invoiceNumber', elements.invoiceNumber);
-    bodyContent += renderElement('invoiceDate', elements.invoiceDate);
-
-    // Client Information
-    bodyContent += renderElement('clientSectionTitle', elements.clientSectionTitle);
-    bodyContent += renderElement('clientNameLabel', elements.clientNameLabel);
-    bodyContent += renderElement('clientName', elements.clientName);
-    bodyContent += renderElement('clientPhoneLabel', elements.clientPhoneLabel);
-    bodyContent += renderElement('clientPhone', elements.clientPhone);
-    bodyContent += renderElement('clientAddressLabel', elements.clientAddressLabel);
-    bodyContent += renderElement('clientAddress', elements.clientAddress);
-
-    // Vehicle Information
-    bodyContent += renderElement('vehicleSectionTitle', elements.vehicleSectionTitle);
-    bodyContent += renderElement('vehicleBrandLabel', elements.vehicleBrandLabel);
-    bodyContent += renderElement('vehicleInfo', elements.vehicleInfo);
-    bodyContent += renderElement('vehicleRegLabel', elements.vehicleRegLabel);
-    bodyContent += renderElement('vehicleReg', elements.vehicleReg);
-    bodyContent += renderElement('rentalPeriodLabel', elements.rentalPeriodLabel);
-    bodyContent += renderElement('rentalPeriod', elements.rentalPeriod);
-
-    // Tarification Section
-    bodyContent += renderElement('tarificationSectionTitle', elements.tarificationSectionTitle);
-    bodyContent += renderElement('basePriceLabel', elements.basePriceLabel);
-    bodyContent += renderElement('basePrice', elements.basePrice);
-
-    // Caution Section
-    bodyContent += renderElement('cautionSectionTitle', elements.cautionSectionTitle);
-    bodyContent += renderElement('cautionAmountLabel', elements.cautionAmountLabel);
-    bodyContent += renderElement('cautionAmount', elements.cautionAmount);
-
-    // Payment Information
-    bodyContent += renderElement('paymentSectionTitle', elements.paymentSectionTitle);
-    bodyContent += renderElement('totalLabel', elements.totalLabel);
-    bodyContent += renderElement('totalAmount', elements.totalAmount);
-    bodyContent += renderElement('paidLabel', elements.paidLabel);
-    bodyContent += renderElement('paidAmount', elements.paidAmount);
-    bodyContent += renderElement('remainingLabel', elements.remainingLabel);
-    bodyContent += renderElement('remainingAmount', elements.remainingAmount);
-
-    // Footer
-    bodyContent += renderElement('footerText', elements.footerText);
-  } else if (type === 'quote' || type === 'devis') {
-    // Quote/Devis content
-    bodyContent += renderElement('quoteNumber', elements.quoteNumber);
-    bodyContent += renderElement('quoteDate', elements.quoteDate);
-
-    // Vehicle Specifications
-    bodyContent += renderElement('vehicleSpecsTitle', elements.vehicleSpecsTitle);
-    bodyContent += renderElement('vehicleBrandModelLabel', elements.vehicleBrandModelLabel);
-    bodyContent += renderElement('vehicleBrandModel', elements.vehicleBrandModel);
-    bodyContent += renderElement('vehicleCodeLabel', elements.vehicleCodeLabel);
-    bodyContent += renderElement('vehicleCode', elements.vehicleCode);
-    bodyContent += renderElement('vehicleRegistrationLabel', elements.vehicleRegistrationLabel);
-    bodyContent += renderElement('vehicleRegistration', elements.vehicleRegistration);
-    bodyContent += renderElement('vehicleColorLabel', elements.vehicleColorLabel);
-    bodyContent += renderElement('vehicleColor', elements.vehicleColor);
-    bodyContent += renderElement('vehicleClassLabel', elements.vehicleClassLabel);
-    bodyContent += renderElement('vehicleClass', elements.vehicleClass);
-    bodyContent += renderElement('vehicleCharacteristicsLabel', elements.vehicleCharacteristicsLabel);
-    bodyContent += renderElement('vehicleCharacteristics', elements.vehicleCharacteristics);
-    bodyContent += renderElement('fuelTypeLabel', elements.fuelTypeLabel);
-    bodyContent += renderElement('fuelType', elements.fuelType);
-    bodyContent += renderElement('currentMileageLabel', elements.currentMileageLabel);
-    bodyContent += renderElement('currentMileage', elements.currentMileage);
-    bodyContent += renderElement('serialNumberLabel', elements.serialNumberLabel);
-    bodyContent += renderElement('serialNumber', elements.serialNumber);
-
-    // Rental Conditions and Pricing
-    bodyContent += renderElement('rentalConditionsTitle', elements.rentalConditionsTitle);
-    bodyContent += renderElement('dailyPriceLabel', elements.dailyPriceLabel);
-    bodyContent += renderElement('dailyPrice', elements.dailyPrice);
-    bodyContent += renderElement('numberOfDaysLabel', elements.numberOfDaysLabel);
-    bodyContent += renderElement('numberOfDays', elements.numberOfDays);
-    bodyContent += renderElement('rentalPeriodLabel', elements.rentalPeriodLabel);
-    bodyContent += renderElement('rentalPeriod', elements.rentalPeriod);
-    bodyContent += renderElement('totalHTLabel', elements.totalHTLabel);
-    bodyContent += renderElement('totalHT', elements.totalHT);
-    bodyContent += renderElement('totalTTCLabel', elements.totalTTCLabel);
-    bodyContent += renderElement('totalTTC', elements.totalTTC);
-    bodyContent += renderElement('numberOfVehiclesLabel', elements.numberOfVehiclesLabel);
-    bodyContent += renderElement('numberOfVehicles', elements.numberOfVehicles);
-
-    // Equipment and Accessories Checklist
-    bodyContent += renderElement('checklistTitle', elements.checklistTitle);
-    bodyContent += renderElement('checklistItems', elements.checklistItems);
-
-    // Signatures
-    bodyContent += renderElement('agencySignatureText', elements.agencySignatureText);
-    bodyContent += renderElement('clientSignatureText', elements.clientSignatureText);
-  } else if (type === 'contract') {
-    // Contract content - Professional format with logo like devis
-    // Add logo
-    if (elements.logo && agencySettings?.logo) {
-      bodyContent += `<div class="draggable logo" style="position: absolute; left: ${elements.logo.x || 50}px; top: ${elements.logo.y || 50}px; width: ${elements.logo.width || 90}px; height: ${elements.logo.height || 90}px;">
-        <img src="${agencySettings.logo}" alt="Logo" style="width: 100%; height: 100%; object-fit: contain;" />
-      </div>`;
-    }
-    
-    // Add agency name
-    if (elements.agenceName) {
-      const agenceElement = agencySettings?.name ? { ...elements.agenceName, text: agencySettings.name } : elements.agenceName;
-      bodyContent += renderElement('agenceName', agenceElement);
-    }
-    
-    // Main Title
-    bodyContent += renderElement('title', elements.title);
-    
-    // Contract Details Section
-    bodyContent += renderElement('contractDetailsTitle', elements.contractDetailsTitle);
-    bodyContent += renderElement('contractNumberLabel', elements.contractNumberLabel);
-    bodyContent += renderElement('contractNumber', elements.contractNumber);
-    bodyContent += renderElement('contractDateLabel', elements.contractDateLabel);
-    bodyContent += renderElement('contractDate', elements.contractDate);
-    
-    // Rental Period Section
-    bodyContent += renderElement('rentalPeriodTitle', elements.rentalPeriodTitle);
-    bodyContent += renderElement('startDateLabel', elements.startDateLabel);
-    bodyContent += renderElement('startDate', elements.startDate);
-    bodyContent += renderElement('endDateLabel', elements.endDateLabel);
-    bodyContent += renderElement('endDate', elements.endDate);
-    bodyContent += renderElement('durationLabel', elements.durationLabel);
-    bodyContent += renderElement('duration', elements.duration);
-    
-    // Driver Information Section
-    bodyContent += renderElement('driverInfoTitle', elements.driverInfoTitle);
-    bodyContent += renderElement('driverNameLabel', elements.driverNameLabel);
-    bodyContent += renderElement('driverName', elements.driverName);
-    bodyContent += renderElement('driverBirthDateLabel', elements.driverBirthDateLabel);
-    bodyContent += renderElement('driverBirthDate', elements.driverBirthDate);
-    bodyContent += renderElement('placeOfBirthLabel', elements.placeOfBirthLabel);
-    bodyContent += renderElement('placeOfBirth', elements.placeOfBirth);
-    bodyContent += renderElement('documentTypeLabel', elements.documentTypeLabel);
-    bodyContent += renderElement('documentType', elements.documentType);
-    bodyContent += renderElement('documentNumberLabel', elements.documentNumberLabel);
-    bodyContent += renderElement('documentNumber', elements.documentNumber);
-    bodyContent += renderElement('issueeDateLabel', elements.issueeDateLabel);
-    bodyContent += renderElement('issueDate', elements.issueDate);
-    bodyContent += renderElement('expirationDateLabel', elements.expirationDateLabel);
-    bodyContent += renderElement('expirationDate', elements.expirationDate);
-    bodyContent += renderElement('placeOfIssueLabel', elements.placeOfIssueLabel);
-    bodyContent += renderElement('placeOfIssue', elements.placeOfIssue);
-    
-    // Vehicle Information Section
-    bodyContent += renderElement('vehicleInfoTitle', elements.vehicleInfoTitle);
-    bodyContent += renderElement('vehicleModelLabel', elements.vehicleModelLabel);
-    bodyContent += renderElement('vehicleModel', elements.vehicleModel);
-    bodyContent += renderElement('vehicleColorLabel', elements.vehicleColorLabel);
-    bodyContent += renderElement('vehicleColor', elements.vehicleColor);
-    bodyContent += renderElement('vehiclePlateLabel', elements.vehiclePlateLabel);
-    bodyContent += renderElement('vehiclePlate', elements.vehiclePlate);
-    bodyContent += renderElement('vehicleVINLabel', elements.vehicleVINLabel);
-    bodyContent += renderElement('vehicleVIN', elements.vehicleVIN);
-    bodyContent += renderElement('vehicleFuelLabel', elements.vehicleFuelLabel);
-    bodyContent += renderElement('vehicleFuel', elements.vehicleFuel);
-    bodyContent += renderElement('vehicleMileageLabel', elements.vehicleMileageLabel);
-    bodyContent += renderElement('vehicleMileage', elements.vehicleMileage);
-    
-    // Financials Section
-    bodyContent += renderElement('financialsTitle', elements.financialsTitle);
-    bodyContent += renderElement('unitPriceLabel', elements.unitPriceLabel);
-    bodyContent += renderElement('unitPrice', elements.unitPrice);
-    bodyContent += renderElement('totalHTLabel', elements.totalHTLabel);
-    bodyContent += renderElement('totalHT', elements.totalHT);
-    bodyContent += renderElement('totalAmountLabel', elements.totalAmountLabel);
-    bodyContent += renderElement('totalAmount', elements.totalAmount);
-    
-    // Equipment Checklist Section
-    bodyContent += renderElement('equipmentTitle', elements.equipmentTitle);
-    bodyContent += renderElement('equipment1', elements.equipment1);
-    bodyContent += renderElement('equipment2', elements.equipment2);
-    bodyContent += renderElement('equipment3', elements.equipment3);
-    bodyContent += renderElement('equipment4', elements.equipment4);
-    bodyContent += renderElement('equipment5', elements.equipment5);
-    bodyContent += renderElement('equipment6', elements.equipment6);
-    bodyContent += renderElement('equipment7', elements.equipment7);
-    bodyContent += renderElement('equipment8', elements.equipment8);
-    
-    // Signatures
-    bodyContent += renderElement('agencySignatureText', elements.agencySignatureText);
-    bodyContent += renderElement('clientSignatureText', elements.clientSignatureText);
-    bodyContent += renderElement('dateSignatureText', elements.dateSignatureText);
-  } else {
-    // Engagement content
-    bodyContent += renderElement('introText', elements.introText);
-    bodyContent += renderElement('clientName', elements.clientName);
-    bodyContent += renderElement('passportText', elements.passportText);
-    bodyContent += renderElement('passportNumber', elements.passportNumber);
-    bodyContent += renderElement('agenceText', elements.agenceText);
-    bodyContent += renderElement('currentDate', elements.currentDate);
-    bodyContent += renderElement('contractText', elements.contractText);
-    bodyContent += renderElement('cautionText', elements.cautionText);
-    bodyContent += renderElement('carInfo', elements.carInfo);
-    bodyContent += renderElement('datesText', elements.datesText);
-  }
-
-  // Signatures (common to all)
-  bodyContent += renderElement('signatureText1', elements.signatureText1);
-  bodyContent += renderElement('signatureText2', elements.signatureText2);
-
-  // New text elements
-  newTextElements.forEach((element) => {
-    bodyContent += `<div class="draggable" style="position: absolute; left: ${element.x}px; top: ${element.y}px; font-size: ${element.fontSize}px; font-family: ${element.fontFamily}; color: ${element.color}; font-weight: ${element.fontWeight}; font-style: ${element.fontStyle}; text-decoration: ${element.textDecoration}; text-align: ${element.textAlign}; background-color: ${element.backgroundColor}; ${element.backgroundColor !== 'transparent' ? 'padding: 4px 8px;' : ''}">
-      ${element.text}
-    </div>`;
-  });
-
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { 
-          font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
-          padding: 30px 40px; 
-          position: relative; 
-          min-height: 1000px;
-          background: #f5f5f5;
-        }
-        .page {
-          width: 210mm;
-          min-height: 297mm;
-          background: white;
-          padding: 20px;
-          margin: 0 auto 20px;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-        }
-        .draggable { 
-          position: absolute; 
-          cursor: move;
-          max-width: 600px;
-          word-wrap: break-word;
-        }
-        .selected { border: 2px solid #007bff; }
-        .logo { border: 1px solid #ddd; border-radius: 4px; overflow: hidden; }
-        
-        /* Print specific styles */
-        @media print {
-          body {
-            padding: 0;
-            background: white;
-          }
-          .page {
-            box-shadow: none;
-            margin: 0;
-            page-break-after: always;
-          }
-        }
-      </style>
-    </head>
-    <body>
-      <div class="page">
-        ${bodyContent}
-      </div>
-    </body>
-    </html>
-  `;
-};
-
 // ── PayDebtModal ──────────────────────────────────────────────────────────────
 const PayDebtModal: React.FC<{
   lang: Language;
@@ -2238,15 +1663,15 @@ const PayDebtModal: React.FC<{
             <div className="bg-slate-50 rounded-xl p-4 space-y-3">
               <div className="flex justify-between text-sm">
                 <span className="text-slate-500 font-medium">{lang === 'fr' ? 'Total réservation' : 'إجمالي الحجز'}</span>
-                <span className="font-black text-slate-900">{totalPrice.toLocaleString()} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
+                <span className="font-black text-slate-900">{totalPrice.toLocaleString('fr-FR')} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-slate-500 font-medium">{lang === 'fr' ? 'Déjà payé' : 'مدفوع مسبقاً'}</span>
-                <span className="font-bold text-emerald-600">{existingPaid.toLocaleString()} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
+                <span className="font-bold text-emerald-600">{existingPaid.toLocaleString('fr-FR')} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
               </div>
               <div className="flex justify-between text-sm border-t border-slate-200 pt-2">
                 <span className="text-red-500 font-bold">{lang === 'fr' ? 'Reste actuel' : 'المتبقي الحالي'}</span>
-                <span className="font-black text-red-600">{currentRemaining.toLocaleString()} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
+                <span className="font-black text-red-600">{currentRemaining.toLocaleString('fr-FR')} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
               </div>
             </div>
 
@@ -2262,7 +1687,7 @@ const PayDebtModal: React.FC<{
                   max={currentRemaining}
                   value={amount}
                   onChange={e => setAmount(e.target.value)}
-                  placeholder={`Max: ${currentRemaining.toLocaleString()} DA`}
+                  placeholder={`Max: ${currentRemaining.toLocaleString('fr-FR')} DA`}
                   className="w-full px-4 py-3 border border-slate-200 rounded-xl text-lg font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                 />
                 <button
@@ -2289,9 +1714,9 @@ const PayDebtModal: React.FC<{
                   />
                 </div>
                 <div className="flex justify-between text-xs font-bold">
-                  <span className="text-emerald-700">{lang === 'fr' ? 'Payé après' : 'بعد الدفع'}: {(existingPaid + amountNum).toLocaleString()} DA ({pctPaid}%)</span>
+                  <span className="text-emerald-700">{lang === 'fr' ? 'Payé après' : 'بعد الدفع'}: {(existingPaid + amountNum).toLocaleString('fr-FR')} DA ({pctPaid}%)</span>
                   <span className={newRemaining === 0 ? 'text-emerald-600' : 'text-amber-600'}>
-                    {lang === 'fr' ? 'Nouveau reste' : 'المتبقي الجديد'}: {newRemaining.toLocaleString()} DA
+                    {lang === 'fr' ? 'Nouveau reste' : 'المتبقي الجديد'}: {newRemaining.toLocaleString('fr-FR')} DA
                   </span>
                 </div>
                 {newRemaining === 0 && (
@@ -2887,7 +2312,7 @@ export const PersonalizationModal: React.FC<{
             </div>
             <div class="info-field">
               <div class="info-field-label">${isFrench ? 'Prix Jour' : 'السعر اليومي'}</div>
-              <div class="info-field-value">${reservation?.car?.priceDay?.toLocaleString() || '0'} DA</div>
+              <div class="info-field-value">${reservation?.car?.priceDay?.toLocaleString('fr-FR') || '0'} DA</div>
             </div>
           </div>
         </div>
@@ -2896,17 +2321,17 @@ export const PersonalizationModal: React.FC<{
         <div class="pricing-summary">
           <div class="pricing-row">
             <span class="pricing-label">${labels.amount}</span>
-            <span class="pricing-value">${subtotal.toLocaleString()} DA</span>
+            <span class="pricing-value">${subtotal.toLocaleString('fr-FR')} DA</span>
           </div>
           ${reservation.tvaApplied ? `
           <div class="pricing-row">
             <span class="pricing-label">${labels.tva}</span>
-            <span class="pricing-value">${tvaAmount.toLocaleString()} DA</span>
+            <span class="pricing-value">${tvaAmount.toLocaleString('fr-FR')} DA</span>
           </div>
           ` : ''}
           <div class="pricing-row total">
             <span>${labels.total}</span>
-            <span>${total.toLocaleString()} DA</span>
+            <span>${total.toLocaleString('fr-FR')} DA</span>
           </div>
           <div class="validity-note">✓ ${labels.validity}</div>
         </div>
@@ -3782,22 +3207,22 @@ export const PersonalizationModal: React.FC<{
           <div class="payment-box">
             <div class="payment-item">
               <div class="payment-label">${labels.totalAmount}</div>
-              <div class="payment-value">${totalAmount.toLocaleString()} DA</div>
+              <div class="payment-value">${totalAmount.toLocaleString('fr-FR')} DA</div>
             </div>
             <div class="payment-item">
               <div class="payment-label">${labels.amountPaid}</div>
-              <div class="payment-value positive">${totalPaid.toLocaleString()} DA</div>
+              <div class="payment-value positive">${totalPaid.toLocaleString('fr-FR')} DA</div>
             </div>
           </div>
 
           <div class="payment-box">
             <div class="payment-item">
               <div class="payment-label">${labels.amountReceived}</div>
-              <div class="payment-value">${(currentPayment.amount || totalPaid).toLocaleString()} DA</div>
+              <div class="payment-value">${(currentPayment.amount || totalPaid).toLocaleString('fr-FR')} DA</div>
             </div>
             <div class="payment-item highlight">
               <div class="payment-label highlight">${labels.remainingBalance}</div>
-              <div class="payment-value ${remainingBalance > 0 ? 'negative' : 'positive'}">${Math.abs(remainingBalance).toLocaleString()} DA</div>
+              <div class="payment-value ${remainingBalance > 0 ? 'negative' : 'positive'}">${Math.abs(remainingBalance).toLocaleString('fr-FR')} DA</div>
             </div>
           </div>
         </div>
@@ -3805,7 +3230,7 @@ export const PersonalizationModal: React.FC<{
         <!-- Large Amount Display -->
         <div class="amount-large-box">
           <div class="amount-large-label">${labels.amountReceived}</div>
-          <div class="amount-large-value">${(currentPayment.amount || totalPaid).toLocaleString()} DA</div>
+          <div class="amount-large-value">${(currentPayment.amount || totalPaid).toLocaleString('fr-FR')} DA</div>
         </div>
 
         <!-- Thank You Message -->

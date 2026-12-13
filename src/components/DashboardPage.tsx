@@ -125,12 +125,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ lang, isAuthLoadin
           priceDay: Math.round(Number(dbCar.price_per_day)),
           priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
           priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
-          deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
+          deposit: Math.round(Number(dbCar.deposit) || 0), // 0 = pas de caution (jamais inventée)
           priceDayEur: eurOrUndefined(dbCar.price_day_eur),
           priceWeekEur: eurOrUndefined(dbCar.price_week_eur),
           priceMonthEur: eurOrUndefined(dbCar.price_month_eur),
           depositEur: eurOrUndefined(dbCar.deposit_eur),
-          images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
+          images: dbCar.image_url ? [dbCar.image_url] : [],
           mileage: dbCar.mileage || 0,
           status: dbCar.status === 'maintenance' ? 'maintenance' : 'disponible',
           ownershipType: dbCar.ownership_type === 'consignment' ? 'consignment' : 'personal',
@@ -324,7 +324,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ lang, isAuthLoadin
     });
   };
 
-  const fmtDA = (n: number) => `${Math.round(n).toLocaleString()} DA`;
+  const fmtDA = (n: number) => `${Math.round(n).toLocaleString('fr-FR')} DA`;
 
   if (loading) {
     return (
@@ -569,7 +569,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ lang, isAuthLoadin
                     alert.isExpired
                       ? (lang === 'fr' ? 'EXPIRÉ' : 'منتهي')
                       : (alert.type === 'vidange' || alert.type === 'chaine')
-                        ? `${Math.max(0, (alert.nextServiceMileage || 0) - (alert.currentMileage || 0)).toLocaleString()} km`
+                        ? `${Math.max(0, (alert.nextServiceMileage || 0) - (alert.currentMileage || 0)).toLocaleString('fr-FR')} km`
                         : `${alert.daysUntilDue} ${lang === 'fr' ? 'j' : 'ي'}`,
                     () => handleMaintenanceAlertClick(alert),
                     index,
@@ -737,7 +737,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ lang, isAuthLoadin
                   </div>
                   {car.ownerInfo && (
                     <Badge tone="warning">
-                      {car.ownerInfo.commissionValue.toLocaleString()}{' '}
+                      {car.ownerInfo.commissionValue.toLocaleString('fr-FR')}{' '}
                       {car.ownerInfo.commissionType === 'percentage'
                         ? '%'
                         : car.ownerInfo.commissionType === 'per_day'
@@ -777,7 +777,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ lang, isAuthLoadin
                     />
                   </div>
                   <span className="w-24 text-end text-xs font-black text-saas-text-main tabular-nums">
-                    {item.revenue.toLocaleString()}{' '}
+                    {item.revenue.toLocaleString('fr-FR')}{' '}
                     <span className="text-[10px] text-saas-text-muted">DA</span>
                   </span>
                 </div>

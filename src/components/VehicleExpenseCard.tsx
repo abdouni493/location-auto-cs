@@ -1,6 +1,7 @@
 import React from 'react';
 import { VehicleExpense, Language, Car } from '../types';
 import { motion } from 'motion/react';
+import { CarPicture } from './ui/CarPicture';
 
 interface VehicleExpenseCardProps {
   expense: VehicleExpense;
@@ -71,16 +72,12 @@ export const VehicleExpenseCard: React.FC<VehicleExpenseCardProps> = ({
     >
       {/* Header with Car Image */}
       <div className="relative h-48 overflow-hidden">
-        {car && car.images && car.images.length > 0 ? (
-          <img
-            src={car.images[0] || 'https://picsum.photos/seed/car/400/300'}
-            alt={`${car.brand} ${car.model}`}
-            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <span className="text-5xl">🚗</span>
-        )}
+        <CarPicture
+          src={car?.images?.[0]}
+          alt={car ? `${car.brand} ${car.model}` : ''}
+          className="w-full h-full transition-transform duration-700 group-hover:scale-110"
+          iconSize={40}
+        />
         {car && (
           <div className="absolute top-2 right-2 bg-saas-primary-start/80 text-white text-[10px] font-bold px-2 py-1 rounded-lg backdrop-blur-sm shadow-lg">
             {car.year}

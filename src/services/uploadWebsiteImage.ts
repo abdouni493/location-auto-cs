@@ -55,7 +55,7 @@ export async function uploadWebsiteImage(
       if (error.message?.includes('Bucket not found')) {
         return {
           success: false,
-          error: 'Bucket "website" introuvable — exécutez supabase/migrations/20260706_website_updates.sql dans le SQL Editor de Supabase.'
+          error: 'Bucket "website" introuvable — exécutez le script supabase_full_setup.sql dans le SQL Editor de Supabase.'
         }
       }
       return { success: false, error: error.message }

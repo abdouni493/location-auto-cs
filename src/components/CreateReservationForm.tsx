@@ -34,6 +34,7 @@ import { FuelPicker } from './ReservationDetailsView';
 import {
   Button, Badge, Section, Field, Input, Select, Textarea, Notice, Switch, Reveal,
   SearchField, SegmentedTabs, EmptyState, LoadingState, Modal, ConfirmDialog, linkableControl,
+  CarPicture,
 } from './ui';
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -92,29 +93,6 @@ const StepHeader: React.FC<{
     {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
   </div>
 );
-
-/** Image de véhicule avec repli propre quand l'URL est vide ou cassée. */
-const CarPicture: React.FC<{ src?: string; alt: string; className?: string; grayscale?: boolean }> = ({
-  src, alt, className = '', grayscale = false,
-}) => {
-  const [failed, setFailed] = useState(false);
-  if (!src || failed) {
-    return (
-      <div className={`flex items-center justify-center bg-saas-bg text-saas-text-muted ${className}`}>
-        <CarFront size={28} className="opacity-50" />
-      </div>
-    );
-  }
-  return (
-    <img
-      src={src}
-      alt={alt}
-      onError={() => setFailed(true)}
-      referrerPolicy="no-referrer"
-      className={`object-cover ${grayscale ? 'grayscale' : ''} ${className}`}
-    />
-  );
-};
 
 /* ══════════════════════════════════════════════════════════════════════════
    ÉLÉMENTS DE L'ASSISTANT (réutilisés par le formulaire de modification)

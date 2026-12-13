@@ -50,13 +50,13 @@ export const getVidangeAlert = (car: Car, expenses: VehicleExpense[]): VidangeAl
 
   if (kmRemaining < 0) {
     status = 'overdue';
-    message = `⚠️ VIDANGE EN RETARD! Kilomètres dépassés: ${Math.abs(kmRemaining).toLocaleString()} KM`;
+    message = `⚠️ VIDANGE EN RETARD! Kilomètres dépassés: ${Math.abs(kmRemaining).toLocaleString('fr-FR')} KM`;
   } else if (kmRemaining < 500) {
     status = 'warning';
-    message = `⚠️ Vidange bientôt! ${kmRemaining.toLocaleString()} KM restants`;
+    message = `⚠️ Vidange bientôt! ${kmRemaining.toLocaleString('fr-FR')} KM restants`;
   } else {
     status = 'ok';
-    message = `✓ Vidange OK. ${kmRemaining.toLocaleString()} KM restants`;
+    message = `✓ Vidange OK. ${kmRemaining.toLocaleString('fr-FR')} KM restants`;
   }
 
   return {
@@ -203,13 +203,13 @@ export const getChaineAlert = (car: Car, expenses: VehicleExpense[]): VidangeAle
 
   if (kmRemaining < 0) {
     status = 'overdue';
-    message = `🚨 CHAÎNE EN RETARD! Dépassement: ${Math.abs(kmRemaining).toLocaleString()} KM`;
+    message = `🚨 CHAÎNE EN RETARD! Dépassement: ${Math.abs(kmRemaining).toLocaleString('fr-FR')} KM`;
   } else if (kmRemaining < 500) {
     status = 'warning';
-    message = `⚠️ Chaîne bientôt! ${kmRemaining.toLocaleString()} KM restants`;
+    message = `⚠️ Chaîne bientôt! ${kmRemaining.toLocaleString('fr-FR')} KM restants`;
   } else {
     status = 'ok';
-    message = `✓ Chaîne OK. ${kmRemaining.toLocaleString()} KM restants`;
+    message = `✓ Chaîne OK. ${kmRemaining.toLocaleString('fr-FR')} KM restants`;
   }
 
   return { status, currentMileage, nextVidangeKm: nextServiceKm, kmRemaining, message };

@@ -130,8 +130,8 @@ export const DeliveryFeeField: React.FC<DeliveryFeeFieldProps> = ({
                 : `رسوم التوصيل على عاتق المستأجر (العميل) — كراء لمدة ${totalDays} يومًا`}
               <p className="font-medium mt-1 opacity-80">
                 {lang === 'fr'
-                  ? `Ajoutés au total : +${fee.toLocaleString()} DA`
-                  : `تُضاف إلى الإجمالي: +${fee.toLocaleString()} دج`}
+                  ? `Ajoutés au total : +${fee.toLocaleString('fr-FR')} DA`
+                  : `تُضاف إلى الإجمالي: +${fee.toLocaleString('fr-FR')} دج`}
               </p>
             </>
           )}

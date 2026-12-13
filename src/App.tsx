@@ -401,12 +401,12 @@ export default function App() {
   useEffect(() => {
     const loadCars = async () => {
       try {
-        const dbCars = await DatabaseService.getCars();
-        setCars(dbCars.length > 0 ? dbCars : mockCars);
+        // Jamais de voitures de démonstration : une agence qui démarre (base
+        // vide) voyait trois véhicules fictifs, réservables depuis le site.
+        setCars(await DatabaseService.getCars());
       } catch (error) {
         console.error('Failed to load cars from database:', error);
-        // Fallback to mock data if database load fails
-        setCars(mockCars);
+        setCars([]);
       }
     };
 
@@ -424,7 +424,7 @@ export default function App() {
         ]);
 
         setSpecialOffers(dbSpecialOffers);
-        setContactInfo(dbContactInfo || mockContactInfo);
+        setContactInfo(dbContactInfo || emptyContactInfo);
         setWebsiteSettings(dbWebsiteSettings || mockWebsiteSettings);
 
         // Onglet du navigateur : uniquement le nom et le logo de l'agence
@@ -432,9 +432,8 @@ export default function App() {
         applyBranding(dbWebsiteSettings);
       } catch (error) {
         console.error('Failed to load website data from database:', error);
-        // Fallback to mock data if database load fails
         setSpecialOffers([]);
-        setContactInfo(mockContactInfo);
+        setContactInfo(emptyContactInfo);
         setWebsiteSettings(mockWebsiteSettings);
       }
     };
@@ -454,11 +453,10 @@ export default function App() {
 
     const loadAgencies = async () => {
       try {
-        const dbAgencies = await DatabaseService.getAgencies();
-        setAgencies(dbAgencies.length > 0 ? dbAgencies : mockAgencies);
+        setAgencies(await DatabaseService.getAgencies());
       } catch (err) {
         console.error('Failed to load agencies for website:', err);
-        setAgencies(mockAgencies);
+        setAgencies([]);
       } finally {
         setIsLoadingAgenciesForWebsite(false);
       }
@@ -467,99 +465,16 @@ export default function App() {
     loadAgencies();
   }, [isWebsiteMode]);
 
-  // Define mock data immediately (used as fallback)
-  const mockCars: Car[] = [
-    {
-      id: '1',
-      brand: 'Toyota',
-      model: 'Prius',
-      registration: 'AB-123-CD',
-      year: 2021,
-      color: 'Blanc',
-      vin: 'VIN123456',
-      energy: 'Hybride',
-      transmission: 'Automatique',
-      seats: 5,
-      doors: 4,
-      priceDay: 5000,
-      priceWeek: 28000,
-      priceMonth: 90000,
-      deposit: 50000,
-      images: ['https://images.unsplash.com/photo-1560958089-b8a63dd8aa8b?w=500&h=400&fit=crop'],
-      mileage: 45000,
-    },
-    {
-      id: '2',
-      brand: 'Mercedes',
-      model: 'E-Class',
-      registration: 'AB-456-EF',
-      year: 2022,
-      color: 'Noir',
-      vin: 'VIN789012',
-      energy: 'Essence',
-      transmission: 'Automatique',
-      seats: 5,
-      doors: 4,
-      priceDay: 12000,
-      priceWeek: 70000,
-      priceMonth: 200000,
-      deposit: 100000,
-      images: ['https://images.unsplash.com/photo-1552820728-8ac41f1ce891?w=500&h=400&fit=crop'],
-      mileage: 23000,
-    },
-    {
-      id: '3',
-      brand: 'BMW',
-      model: 'X5',
-      registration: 'AB-789-GH',
-      year: 2023,
-      color: 'Gris',
-      vin: 'VIN345678',
-      energy: 'Essence',
-      transmission: 'Automatique',
-      seats: 7,
-      doors: 4,
-      priceDay: 15000,
-      priceWeek: 85000,
-      priceMonth: 250000,
-      deposit: 125000,
-      images: ['https://images.unsplash.com/photo-1605559424843-9e4c3ff86981?w=500&h=400&fit=crop'],
-      mileage: 5000,
-    },
-  ];
-
-  const mockAgencies: Agency[] = [
-    {
-      id: '1',
-      name: 'Luxdrive Alger Centre',
-      address: 'Boulevard Didouche Mourad',
-      city: 'Alger',
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: '2',
-      name: 'Luxdrive Oran',
-      address: 'Boulevard Khémisti',
-      city: 'Oran',
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: '3',
-      name: 'Luxdrive Annaba',
-      address: 'Rue Larbi Ben Mhidi',
-      city: 'Annaba',
-      createdAt: new Date().toISOString(),
-    },
-  ];
-
-  const mockContactInfo = {
-    facebook: 'https://facebook.com/luxdrive',
-    instagram: '@luxdrive_dz',
-    tiktok: '@luxdrive',
-    whatsapp: '+213 5 1234 5678',
-    phone: '+213 5 1234 5678',
-    address: 'Alger, Algeria',
-    email: 'contact@luxdrive.com',
+  // Base vide ou injoignable : aucun contact inventé (l'ancien repli affichait
+  // ceux d'une agence de démonstration sur le site public).
+  const emptyContactInfo = {
+    facebook: '',
+    instagram: '',
+    tiktok: '',
+    whatsapp: '',
+    phone: '',
+    address: '',
+    email: '',
   };
 
   // Repli si la base est injoignable : jamais un nom de site inventé, seulement
@@ -617,7 +532,7 @@ export default function App() {
    * pour le rôle `anon`. Ceci est la ceinture côté front — on retire tout champ
    * propriétaire avant qu'il ne puisse atteindre un composant du site.
    */
-  const publicCars = (cars.length > 0 ? cars : mockCars)
+  const publicCars = cars
     .filter(car => car.isHiddenFromSite !== true)
     .map(({ ownerInfo, ...rest }) => ({ ...rest, ownerInfo: undefined }));
 
@@ -645,7 +560,7 @@ export default function App() {
           onLangChange={setLang}
           // Le site public exclut les voitures masquées (isHiddenFromSite)
           cars={publicCars}
-          agencies={agencies.length > 0 ? agencies : mockAgencies}
+          agencies={agencies}
           isLoadingAgencies={isLoadingAgenciesForWebsite}
           specialOffers={specialOffers}
           contactInfo={contactInfo}

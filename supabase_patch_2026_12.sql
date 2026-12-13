@@ -16,6 +16,10 @@
 --     « Inspection départ » s'affichait vide).
 --  4. Références internes des véhicules de propriétaires : préfixe neutre
 --     VH-001… au lieu de l'ancien CS-001… (initiales d'une ancienne enseigne).
+--  5. Photos de véhicules : l'ancienne fiche de modification enregistrait
+--     l'image d'illustration aléatoire (picsum.photos) comme photo réelle.
+--  6. Commandes du site : « Reste à payer : 0 DA » au lieu du total (et pas de
+--     bouton « Encaisser ») une fois la commande acceptée.
 -- ============================================================================
 
 -- 1. Synchronisation website_settings → agency_settings ----------------------
@@ -72,6 +76,39 @@ begin
   return new;
 end;
 $$;
+
+-- 5. Photos aléatoires enregistrées par erreur ---------------------------------
+update public.cars set image_url = null where image_url like 'https://picsum.photos/%';
+
+-- 6. Reste à payer des commandes du site --------------------------------------
+create or replace function public.website_reservation_balance()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.source = 'website'
+     and coalesce(new.remaining_payment, 0) = 0
+     and coalesce(new.advance_payment, 0) = 0 then
+    new.remaining_payment := coalesce(new.total_price, 0);
+    if new.payment_currency = 'EUR' and new.total_price_eur is not null then
+      new.remaining_payment_eur := new.total_price_eur;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists trg_reservations_website_balance on public.reservations;
+create trigger trg_reservations_website_balance
+  before insert on public.reservations
+  for each row execute function public.website_reservation_balance();
+
+-- Commandes déjà reçues : aucun encaissement enregistré → tout reste à payer.
+update public.reservations r
+   set remaining_payment = r.total_price,
+       remaining_payment_eur = case when r.payment_currency = 'EUR' then r.total_price_eur else r.remaining_payment_eur end
+ where r.source = 'website'
+   and coalesce(r.remaining_payment, 0) = 0
+   and coalesce(r.advance_payment, 0) = 0
+   and coalesce(r.total_price, 0) > 0
+   and not exists (select 1 from public.payments p where p.reservation_id = r.id);
 
 -- Recharge le cache de schéma de l'API (nouvelle colonne visible tout de suite).
 notify pgrst, 'reload schema';

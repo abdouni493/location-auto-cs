@@ -16,6 +16,8 @@ import { getReservationDeliveryLines, deliveryLegLabel, isAgencyDeliveryService 
 import { DEFAULT_EUR_RATE, dzdToEur, formatMoney } from '../utils/currency';
 
 import { usePermissions } from '../permissions';
+import { CarPicture } from './ui/CarPicture';
+import { useEscapeKey } from './ui/useEscapeKey';
 interface WebsiteOrdersProps {
   lang: Language;
   /** Appelé après acceptation / annulation / suppression d'une commande,
@@ -67,6 +69,11 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
   const [selectedOrder, setSelectedOrder] = useState<WebsiteOrder | null>(null);
   const [showOrderDetails, setShowOrderDetails] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
+  // Annuler une commande prévient le client par erreur si l'on clique trop vite :
+  // on demande confirmation, comme pour la suppression.
+  const [showCancelConfirm, setShowCancelConfirm] = useState<string | null>(null);
+  useEscapeKey(!!showCancelConfirm, () => setShowCancelConfirm(null));
+  useEscapeKey(!!showDeleteConfirm, () => setShowDeleteConfirm(null));
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
 
@@ -282,11 +289,11 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
           >
             {/* Car Image */}
             <div className="relative h-48 overflow-hidden rounded-t-2xl">
-              <img
-                src={order.car?.image_url || order.car?.images?.[0] || 'https://picsum.photos/seed/car/400/300'}
-                alt={`${order.car?.brand} ${order.car?.model}`}
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
+              <CarPicture
+                src={order.car?.image_url || order.car?.images?.[0]}
+                alt={`${order.car?.brand ?? ''} ${order.car?.model ?? ''}`}
+                className="w-full h-full"
+                iconSize={44}
               />
               {/* Client Avatar - Circular with Border */}
               <div className="absolute top-4 right-4 w-16 h-16 rounded-full border-4 border-white overflow-hidden shadow-lg bg-slate-100 flex items-center justify-center">
@@ -416,7 +423,7 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
 
                 {(can('web-orders','accept')) && (
 <button
-                  onClick={() => handleCancelOrder(order.id)}
+                  onClick={() => setShowCancelConfirm(order.id)}
                   disabled={order.status !== 'website_reservation' || isProcessing === order.id}
                   className={`p-2.5 rounded-xl transition-all flex flex-col items-center gap-1 border ${
                     order.status === 'website_reservation' && isProcessing !== order.id
@@ -625,11 +632,11 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                         </div>
                         <div className="flex justify-between">
                           <span className="font-bold">{lang === 'fr' ? 'Prix/jour:' : 'السعر/يوم:'}</span>
-                          <span>{selectedOrder.car?.price_per_day ? parseInt(selectedOrder.car.price_per_day).toLocaleString() : 'N/A'} DA</span>
+                          <span>{selectedOrder.car?.price_per_day ? parseInt(selectedOrder.car.price_per_day).toLocaleString('fr-FR') : 'N/A'} DA</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="font-bold">{lang === 'fr' ? 'Caution:' : 'الكفالة:'}</span>
-                          <span>{selectedOrder.car?.deposit ? parseInt(selectedOrder.car.deposit).toLocaleString() : 'N/A'} DA</span>
+                          <span>{selectedOrder.car?.deposit ? parseInt(selectedOrder.car.deposit).toLocaleString('fr-FR') : 'N/A'} DA</span>
                         </div>
                       </div>
                     </div>
@@ -750,7 +757,7 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                                   <span className="ml-1 font-medium text-slate-500">({line.label.split(' — ')[1]})</span>
                                 )}
                               </span>
-                              <span className="text-sky-700 font-bold">{line.amount.toLocaleString()} DA</span>
+                              <span className="text-sky-700 font-bold">{line.amount.toLocaleString('fr-FR')} DA</span>
                             </div>
                           ))}
                         </div>
@@ -767,7 +774,7 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                           {selectedOrder.step3.additionalServices.filter(sv => !isAgencyDeliveryService(sv)).map((service) => (
                             <div key={service.id} className="flex justify-between items-center">
                               <span className="font-bold">{service.name}</span>
-                              <span className="text-indigo-700">{service.price.toLocaleString()} DA</span>
+                              <span className="text-indigo-700">{service.price.toLocaleString('fr-FR')} DA</span>
                             </div>
                           ))}
                         </div>
@@ -787,9 +794,7 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                   {selectedOrder.status === 'website_reservation' && (
                     <>
                       <button
-                        onClick={() => {
-                          handleCancelOrder(selectedOrder.id);
-                        }}
+                        onClick={() => setShowCancelConfirm(selectedOrder.id)}
                         className="flex-1 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white font-bold py-2 px-4 rounded-lg transition-all text-sm"
                       >
                         ❌ {lang === 'fr' ? 'Annuler' : 'إلغاء'}
@@ -804,6 +809,61 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                       </button>
                     </>
                   )}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Cancel Confirmation Modal */}
+      <AnimatePresence>
+        {showCancelConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4"
+            onClick={() => setShowCancelConfirm(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6"
+              onClick={e => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+            >
+              <div className="text-center">
+                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center">
+                  <XCircle size={32} />
+                </div>
+                <h3 className="text-xl font-black text-slate-900 mb-2">
+                  {lang === 'fr' ? 'Annuler cette commande ?' : 'إلغاء هذا الطلب؟'}
+                </h3>
+                <p className="text-slate-600 mb-6">
+                  {lang === 'fr'
+                    ? 'La commande passera dans l\'onglet « Annulées » et le véhicule redeviendra disponible sur ces dates.'
+                    : 'سينتقل الطلب إلى قسم « الملغاة » وتعود السيارة متاحة في هذه التواريخ.'}
+                </p>
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setShowCancelConfirm(null)}
+                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 px-4 rounded-xl transition-colors"
+                  >
+                    {lang === 'fr' ? 'Retour' : 'رجوع'}
+                  </button>
+                  <button
+                    onClick={() => {
+                      const id = showCancelConfirm;
+                      setShowCancelConfirm(null);
+                      if (id) handleCancelOrder(id);
+                    }}
+                    className="flex-1 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white font-bold py-3 px-4 rounded-xl transition-all"
+                  >
+                    {lang === 'fr' ? 'Oui, annuler' : 'نعم، إلغاء'}
+                  </button>
                 </div>
               </div>
             </motion.div>

@@ -204,7 +204,7 @@ export class DocumentTemplateService {
       },
       recu: {
         logo: { x: 50, y: 50, width: 100, height: 100 },
-        agenceName: { x: 200, y: 100, text: 'LUXDRIVE PREMIUM CAR RENTAL', fontSize: 18, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
+        agenceName: { x: 200, y: 100, fontSize: 18, fontFamily: 'Arial', color: '#333333', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
         title: { x: 120, y: 40, color: '#000000', fontSize: 24, fontFamily: 'Arial', fontWeight: 'bold', fontStyle: 'normal', textDecoration: 'none', textAlign: 'center', backgroundColor: 'transparent' },
         receipt_number: { x: 80, y: 100, color: '#000000', fontSize: 12, fontFamily: 'Arial', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },
         receipt_date: { x: 80, y: 120, color: '#000000', fontSize: 11, fontFamily: 'Arial', fontWeight: 'normal', fontStyle: 'normal', textDecoration: 'none', textAlign: 'left', backgroundColor: 'transparent' },

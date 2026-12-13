@@ -9,6 +9,8 @@ import {
   ChevronUp, FileText, Clock, User, AlertCircle, CheckCircle2,
   BarChart3, CreditCard, Banknote, AlertTriangle, Printer
 } from 'lucide-react';
+import { CarPicture } from './ui/CarPicture';
+import { useEscapeKey } from './ui/useEscapeKey';
 
 interface CarReportModalProps {
   isOpen: boolean;
@@ -39,6 +41,7 @@ const STATUS_STYLE: Record<string, { label: string; labelAr: string; cls: string
 export const CarReportModal: React.FC<CarReportModalProps> = ({
   isOpen, onClose, car, reservations, expenses, lang,
 }) => {
+  useEscapeKey(isOpen, onClose);
   const [startDate, setStartDate] = useState('');
   const [endDate,   setEndDate]   = useState('');
   const [generated, setGenerated] = useState(false);
@@ -163,7 +166,6 @@ export const CarReportModal: React.FC<CarReportModalProps> = ({
     }
   };
 
-  const carImage = car.images?.[0] || 'https://picsum.photos/seed/car/400/300';
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 bg-black/50 backdrop-blur-sm">
@@ -176,13 +178,13 @@ export const CarReportModal: React.FC<CarReportModalProps> = ({
       >
         {/* ── Header ── */}
         <div className="relative overflow-hidden flex-shrink-0">
-          <div className="absolute inset-0 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500"/>
+          <div className="absolute inset-0" style={{ background: 'linear-gradient(110deg, #08080A 0%, #1C1C22 55%, #8A0A1C 100%)' }}/>
           <div className="absolute inset-0 opacity-[0.07]"
             style={{ backgroundImage: 'repeating-linear-gradient(45deg,#fff 0,#fff 1px,transparent 0,transparent 50%)', backgroundSize: '10px 10px' }}/>
           <div className="relative px-6 py-5 flex items-center justify-between">
             <div className="flex items-center gap-4">
               <div className="w-14 h-11 rounded-xl overflow-hidden border-2 border-white/30 shadow-lg flex-shrink-0">
-                <img src={carImage} alt="" className="w-full h-full object-cover"/>
+                <CarPicture src={car.images?.[0]} alt="" className="w-full h-full" iconSize={18} />
               </div>
               <div>
                 <h2 className="text-xl font-black text-white uppercase tracking-tight flex items-center gap-2">
@@ -210,21 +212,21 @@ export const CarReportModal: React.FC<CarReportModalProps> = ({
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-amber-600 mb-1.5">{T('Date de début', 'تاريخ البداية')}</label>
+                <label className="label-saas">{T('Date de début', 'تاريخ البداية')}</label>
                 <input type="date" value={startDate}
                   onChange={e => { setStartDate(e.target.value); setGenerated(false); }}
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-amber-300 focus:border-amber-400 outline-none bg-gray-50 transition-all"/>
+                  className="input-saas"/>
               </div>
               <div>
-                <label className="block text-xs font-bold text-amber-600 mb-1.5">{T('Date de fin', 'تاريخ النهاية')}</label>
+                <label className="label-saas">{T('Date de fin', 'تاريخ النهاية')}</label>
                 <input type="date" value={endDate}
                   onChange={e => { setEndDate(e.target.value); setGenerated(false); }}
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-amber-300 focus:border-amber-400 outline-none bg-gray-50 transition-all"/>
+                  className="input-saas"/>
               </div>
               <div className="flex items-end">
                 <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}
                   onClick={handleGenerate} disabled={loading}
-                  className="w-full bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold py-2.5 rounded-xl shadow hover:shadow-md transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-60">
+                  className="btn-saas-primary w-full justify-center disabled:opacity-60">
                   {loading
                     ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.8, ease: 'linear' }}
                         className="w-4 h-4 border-2 border-white border-t-transparent rounded-full"/>
@@ -585,12 +587,12 @@ export const CarReportModal: React.FC<CarReportModalProps> = ({
         <div className="flex-shrink-0 bg-white border-t border-gray-200 px-5 py-4 flex justify-end gap-3">
           <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={handlePrint}
             disabled={!generated}
-            className="bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold py-2.5 px-6 rounded-xl shadow hover:shadow-md transition-all text-sm flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed">
+            className="btn-saas-outline flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
             <Printer size={16} />
             {T('Imprimer','طباعة')}
           </motion.button>
           <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={onClose}
-            className="bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold py-2.5 px-8 rounded-xl shadow hover:shadow-md transition-all text-sm">
+            className="btn-saas-primary">
             {T('Fermer','إغلاق')}
           </motion.button>
         </div>

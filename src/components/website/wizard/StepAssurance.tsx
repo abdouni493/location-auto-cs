@@ -66,7 +66,7 @@ export const StepAssurance: React.FC = () => {
                           {a.name}
                         </h3>
                         <p className="font-black text-sm" style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
-                          {a.pricePerDay.toLocaleString()}
+                          {a.pricePerDay.toLocaleString('fr-FR')}
                           <span className="text-xs ml-1" style={{ color: 'rgba(200, 16, 46, 0.75)' }}>
                             {{ fr: 'DA/j', ar: 'د.ج/ي' }[lang]}
                           </span>
@@ -114,7 +114,7 @@ export const StepAssurance: React.FC = () => {
                       style={{ background: 'rgba(200, 16, 46, 0.04)', borderTop: '1px solid rgba(255, 255, 255, 0.078)' }}>
                       <span className="text-vel-muted">{days} {{ fr: 'jour(s)', ar: 'يوم' }[lang]}</span>
                       <span className="font-black" style={{ color: C.accent }}>
-                        {(a.pricePerDay * days).toLocaleString()} {DA}
+                        {(a.pricePerDay * days).toLocaleString('fr-FR')} {DA}
                       </span>
                     </div>
                   )}
@@ -138,7 +138,7 @@ export const StepAssurance: React.FC = () => {
             <p className="font-black text-vel-ink" style={{ fontFamily: 'var(--font-display)' }}>{selectedAssurance.name}</p>
           </div>
           <span className="font-black text-base" style={{ color: C.accent }}>
-            {(selectedAssurance.pricePerDay * days).toLocaleString()} {DA}
+            {(selectedAssurance.pricePerDay * days).toLocaleString('fr-FR')} {DA}
           </span>
         </motion.div>
       )}

@@ -280,7 +280,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
     if (message.includes('WORKER_NOT_FOUND')) return tr('Compte introuvable.', 'الحساب غير موجود.');
     if (message.includes('update_worker_account')) {
       return tr(
-        "La fonction update_worker_account n'existe pas encore. Exécutez la migration supabase/migrations/20260711_profile_and_security_update.sql.",
+        "La fonction update_worker_account n'existe pas encore. Exécutez le script supabase_full_setup.sql.",
         'دالة update_worker_account غير موجودة بعد. نفّذ ملف الترحيل.'
       );
     }
@@ -361,7 +361,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
         photoSkipped ? 'error' : 'success',
         photoSkipped
           ? tr(
-              "Nom enregistré, mais la photo n'a pas pu l'être : exécutez la migration supabase/migrations/20260711_profile_and_security_update.sql.",
+              "Nom enregistré, mais la photo n'a pas pu l'être : exécutez le script supabase_full_setup.sql.",
               'تم حفظ الاسم، لكن تعذر حفظ الصورة: نفّذ ملف الترحيل 20260711_profile_and_security_update.sql.'
             )
           : tr(
@@ -628,7 +628,11 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
       const dataStr = JSON.stringify(backupData, null, 2);
       const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
 
-      const exportFileDefaultName = `luxdrive_backup_${new Date().toISOString().split('T')[0]}.json`;
+      // Nom du fichier tiré du nom de l'agence (sans accents ni espaces)
+      const agencySlug = (generalData.agencyName || 'agence')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'agence';
+      const exportFileDefaultName = `sauvegarde_${agencySlug}_${new Date().toISOString().split('T')[0]}.json`;
 
       const linkElement = document.createElement('a');
       linkElement.setAttribute('href', dataUri);
@@ -761,7 +765,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
     <div className="space-y-5">
       <PageHeader
         icon={Settings}
-        title={{ fr: 'Settings', ar: 'الإعدادات' }[lang]}
+        title={{ fr: 'Paramètres', ar: 'الإعدادات' }[lang]}
         subtitle={
           { fr: 'Agence · profil · données', ar: 'الوكالة · الملف · البيانات' }[lang]
         }
@@ -819,8 +823,9 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
                 title={{ fr: "Informations de l'agence", ar: 'معلومات الوكالة' }[lang]}
                 icon={Building2}
               >
-                <form className="p-5 space-y-5" onSubmit={handleSaveAgencyInfo}>
-                  <fieldset disabled={!canEditAgency} className="contents">
+                {/* L'espacement est porté par le fieldset (seul enfant du formulaire) */}
+                <form className="p-5" onSubmit={handleSaveAgencyInfo}>
+                  <fieldset disabled={!canEditAgency} className="space-y-5 min-w-0">
                   {/* Identité — ce qui s'imprime en tête des contrats. */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <Field

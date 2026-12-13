@@ -88,7 +88,7 @@ export const DebugAuth = {
   // Full diagnostic
   fullDiagnostic: async (supabase: any) => {
     console.log('\n\n========== FULL AUTH DIAGNOSTIC ==========\n');
-    console.log('[Debug] Timestamp:', new Date().toLocaleString());
+    console.log('[Debug] Timestamp:', new Date().toLocaleString('fr-FR'));
     
     const storage = DebugAuth.checkStorage();
     console.log('\n');

@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Car, Language } from '../types';
 import { MaintenanceStatus, getStatusColor, getStatusEmoji } from '../services/maintenanceService';
 import { Edit2 } from 'lucide-react';
+import { CarPicture } from './ui/CarPicture';
 
 interface MaintenanceCardProps {
   maintenance: MaintenanceStatus;
@@ -93,11 +94,11 @@ export const MaintenanceCard: React.FC<MaintenanceCardProps> = ({
     >
       {/* Car Header Image */}
       <div className="relative h-48 overflow-hidden">
-        <img
-          src={car.images[0] || 'https://picsum.photos/seed/car/400/300'}
+        <CarPicture
+          src={car.images?.[0]}
           alt={`${car.brand} ${car.model}`}
-          className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-          referrerPolicy="no-referrer"
+          className="w-full h-full transition-transform duration-700 group-hover:scale-110"
+          iconSize={40}
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
 
@@ -131,7 +132,7 @@ export const MaintenanceCard: React.FC<MaintenanceCardProps> = ({
         {/* Current Mileage */}
         <div className="bg-saas-bg rounded-xl p-3 border border-saas-border">
           <p className="text-[10px] font-bold text-saas-text-muted uppercase tracking-widest mb-1">📍 Kilométrage Actuel</p>
-          <p className="text-2xl font-black text-saas-primary-via tracking-tighter">{car.mileage.toLocaleString()} KM</p>
+          <p className="text-2xl font-black text-saas-primary-via tracking-tighter">{car.mileage.toLocaleString('fr-FR')} KM</p>
         </div>
 
         {/* Maintenance Items Grid */}
@@ -180,12 +181,12 @@ export const MaintenanceCard: React.FC<MaintenanceCardProps> = ({
                         </p>
                         {item.status.lastMileage !== null && item.status.lastMileage !== undefined && (
                           <p>
-                            {lang === 'fr' ? 'À' : 'في'} {item.status.lastMileage.toLocaleString()} km
+                            {lang === 'fr' ? 'À' : 'في'} {item.status.lastMileage.toLocaleString('fr-FR')} km
                           </p>
                         )}
                         {item.status.nextMileage !== null && item.status.nextMileage !== undefined && (
                           <p className={`font-bold ${statusTextColor}`}>
-                            {lang === 'fr' ? 'Prochain à' : 'القادم في'} {item.status.nextMileage.toLocaleString()} km
+                            {lang === 'fr' ? 'Prochain à' : 'القادم في'} {item.status.nextMileage.toLocaleString('fr-FR')} km
                           </p>
                         )}
                       </div>
@@ -204,7 +205,7 @@ export const MaintenanceCard: React.FC<MaintenanceCardProps> = ({
                       </p>
                       <p className={`text-lg font-black ${statusTextColor} tracking-tighter`}>
                         {item.statusValue !== null && item.statusValue !== undefined
-                          ? Math.abs(item.statusValue).toLocaleString()
+                          ? Math.abs(item.statusValue).toLocaleString('fr-FR')
                           : '—'}
                       </p>
                       <p className={`text-[8px] font-bold uppercase tracking-widest ${statusTextColor} opacity-60`}>

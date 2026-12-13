@@ -20,7 +20,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
     { icon: Users, label: { fr: 'Places', ar: 'مقاعد' }, value: `${car.seats} ${lang === 'fr' ? 'places' : 'مقاعد'}` },
     { icon: DoorOpen, label: { fr: 'Portes', ar: 'أبواب' }, value: `${car.doors} ${lang === 'fr' ? 'portes' : 'أبواب'}` },
     { icon: Palette, label: { fr: 'Couleur', ar: 'اللون' }, value: car.color },
-    { icon: Gauge, label: { fr: 'Kilométrage', ar: 'الكيلومترات' }, value: `${car.mileage.toLocaleString()} km` },
+    { icon: Gauge, label: { fr: 'Kilométrage', ar: 'الكيلومترات' }, value: `${car.mileage.toLocaleString('fr-FR')} km` },
   ];
 
   return (
@@ -123,7 +123,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
             <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-3">
               <div className="vel-glass-accent rounded-xl px-1.5 py-3 sm:p-4 text-center min-w-0">
                 <p className="font-black text-lg sm:text-2xl whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)', fontFamily: 'var(--font-display)' }}>
-                  {car.priceDay.toLocaleString()}
+                  {car.priceDay.toLocaleString('fr-FR')}
                 </p>
                 <p className="text-vel-muted text-[11px] sm:text-xs mt-1">
                   {{ fr: 'DA / jour', ar: 'د.ج / يوم' }[lang]}
@@ -132,7 +132,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
               </div>
               <div className="vel-glass rounded-xl px-1.5 py-3 sm:p-4 text-center min-w-0">
                 <p className="font-black text-lg sm:text-2xl text-vel-slate whitespace-nowrap" style={{ fontFamily: 'var(--font-display)' }}>
-                  {car.priceWeek.toLocaleString()}
+                  {car.priceWeek.toLocaleString('fr-FR')}
                 </p>
                 <p className="text-vel-muted text-[11px] sm:text-xs mt-1">
                   {{ fr: 'DA / semaine', ar: 'د.ج / أسبوع' }[lang]}
@@ -141,7 +141,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
               </div>
               <div className="vel-glass rounded-xl px-1.5 py-3 sm:p-4 text-center min-w-0">
                 <p className="font-black text-lg sm:text-2xl text-vel-slate whitespace-nowrap" style={{ fontFamily: 'var(--font-display)' }}>
-                  {car.priceMonth.toLocaleString()}
+                  {car.priceMonth.toLocaleString('fr-FR')}
                 </p>
                 <p className="text-vel-muted text-[11px] sm:text-xs mt-1">
                   {{ fr: 'DA / mois', ar: 'د.ج / شهر' }[lang]}
@@ -160,7 +160,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
               <div>
                 <p className="text-xs text-vel-muted mb-0.5">{{ fr: 'Caution requise', ar: 'الكفالة المطلوبة' }[lang]}</p>
                 <p className="font-black text-2xl text-vel-gold" style={{ fontFamily: 'var(--font-display)' }}>
-                  {car.deposit.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                  {car.deposit.toLocaleString('fr-FR')} {{ fr: 'DA', ar: 'د.ج' }[lang]}
                 </p>
                 <p className="font-bold text-xs mt-0.5" style={{ color: 'var(--color-vel-cta-bright)' }}>{formatMoney(eur.deposit, 'EUR')}</p>
               </div>

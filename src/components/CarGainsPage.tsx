@@ -26,6 +26,7 @@ import { generateVehicleBenefitReportHTML } from './gains/VehicleBenefitReport';
 import { eurOrUndefined } from '../utils/currency';
 import html2pdf from 'html2pdf.js';
 import { agencyLabel } from '../utils/branding';
+import { CarPicture } from './ui/CarPicture';
 
 interface CarGainsPageProps {
   lang: Language;
@@ -129,12 +130,12 @@ export const CarGainsPage: React.FC<CarGainsPageProps> = ({ lang }) => {
             priceDay: Math.round(Number(dbCar.price_per_day)),
             priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
             priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
-            deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
+            deposit: Math.round(Number(dbCar.deposit) || 0), // 0 = pas de caution (jamais inventée)
             priceDayEur: eurOrUndefined(dbCar.price_day_eur),
             priceWeekEur: eurOrUndefined(dbCar.price_week_eur),
             priceMonthEur: eurOrUndefined(dbCar.price_month_eur),
             depositEur: eurOrUndefined(dbCar.deposit_eur),
-            images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
+            images: dbCar.image_url ? [dbCar.image_url] : [],
             mileage: dbCar.mileage || 0,
             status: dbCar.status === 'maintenance' ? 'maintenance' : 'disponible',
             ownershipType: dbCar.ownership_type === 'consignment' ? 'consignment' : 'personal',
@@ -182,9 +183,12 @@ export const CarGainsPage: React.FC<CarGainsPageProps> = ({ lang }) => {
         })(),
       ]);
 
+      // Une commande du site pas encore acceptée n'est pas une location : elle
+      // ne doit gonfler ni le chiffre facturé ni les commissions.
       const carRes = resList
         .filter(
-          r => (r.carId || r.car?.id) === selectedCarId
+          r => (r.status as string) !== 'website_reservation'
+            && (r.carId || r.car?.id) === selectedCarId
             && inRange(r.step1?.departureDate || r.createdAt || '', startDate, endDate),
         )
         .sort((a, b) =>
@@ -616,12 +620,7 @@ export const CarGainsPage: React.FC<CarGainsPageProps> = ({ lang }) => {
             <div className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200">
               <div className="flex flex-col items-center gap-5 p-5 sm:flex-row">
                 <div className="h-24 w-32 shrink-0 overflow-hidden rounded-2xl bg-slate-100 ring-1 ring-slate-200">
-                  <img
-                    src={selectedCar.images?.[0] || 'https://picsum.photos/seed/car/400/300'}
-                    alt={`${selectedCar.brand} ${selectedCar.model}`}
-                    className="h-full w-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
+                  <CarPicture src={selectedCar.images?.[0]} alt={`${selectedCar.brand} ${selectedCar.model}`} className="h-full w-full" />
                 </div>
                 <div className="flex-1 text-center sm:text-start">
                   <div className="flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
