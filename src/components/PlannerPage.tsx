@@ -514,25 +514,23 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
     r => PLANNER_STATUSES.includes(r.status as PlannerStatus)
   );
 
-  const filteredReservations = reservations.filter(reservation => {
+  /** Recherche, origine et dettes — tout sauf le statut. */
+  const matchesCommonFilters = (reservation: ReservationDetails) => {
     if (!reservation.client || !reservation.car) return false;
 
-    // Sont exclues : 'website_reservation' (commande du site pas encore acceptée
-    // — gérée dans « Website commandes »), 'accepted' et 'cancelled'. Une commande
-    // du site acceptée passe à 'pending' et apparaît ici avec le badge « 🌐 Site web ».
-    if (!isVisibleInPlanner(reservation.status)) return false;
-
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
+    const qDigits = q.replace(/\s+/g, '');
+    const fullName = `${reservation.client.firstName || ''} ${reservation.client.lastName || ''}`.toLowerCase();
+    const reverseName = `${reservation.client.lastName || ''} ${reservation.client.firstName || ''}`.toLowerCase();
+    const carName = `${reservation.car.brand || ''} ${reservation.car.model || ''}`.toLowerCase();
     const matchesSearch =
       !isSearching ||
-      (reservation.client.firstName || '').toLowerCase().includes(q) ||
-      (reservation.client.lastName || '').toLowerCase().includes(q) ||
-      (reservation.car.brand || '').toLowerCase().includes(q) ||
-      (reservation.car.model || '').toLowerCase().includes(q) ||
+      fullName.includes(q) ||
+      reverseName.includes(q) ||
+      carName.includes(q) ||
       (reservation.car.registration || '').toLowerCase().includes(q) ||
-      (reservation.client.phone || '').toLowerCase().includes(q);
-
-    const matchesFilter = matchesStatusFilter(reservation.status, filterStatus);
+      (reservation.client.phone || '').replace(/\s+/g, '').toLowerCase().includes(qDigits) ||
+      String(reservation.id || '').toLowerCase().startsWith(q);
 
     const matchesSource = filterSource === 'all' || (reservation.source || 'agency') === filterSource;
 
@@ -542,8 +540,30 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
     const resRemaining = Math.max(0, (Number(reservation.totalPrice) || 0) - resPaid);
     const matchesDebt = !filterDebtOnly || resRemaining > 0;
 
-    return matchesSearch && matchesFilter && matchesSource && matchesDebt;
-  });
+    return matchesSearch && matchesSource && matchesDebt;
+  };
+
+  /**
+   * Visibilité : le flux en cours (en attente, confirmée, active) est toujours
+   * affiché. Les réservations terminées le sont avec l'onglet « Terminées », ou
+   * dès qu'une recherche est saisie — sinon un ancien contrat était introuvable
+   * depuis le planificateur. 'website_reservation', 'accepted' et 'cancelled'
+   * restent exclues (gérées ailleurs).
+   */
+  const isListable = (status: string) =>
+    isVisibleInPlanner(status) ||
+    (isTerminatedStatus(status) && (filterStatus === 'completed' || isSearching));
+
+  const filteredReservations = reservations.filter(reservation =>
+    isListable(reservation.status) &&
+    matchesStatusFilter(reservation.status, filterStatus) &&
+    matchesCommonFilters(reservation)
+  );
+
+  /** Nombre de réservations terminées correspondant aux autres filtres. */
+  const completedCount = reservations.filter(
+    r => isTerminatedStatus(r.status) && matchesCommonFilters(r)
+  ).length;
 
   // Nombre de commandes du site public en attente d'acceptation (pour l'alerte).
   // Une commande en attente porte désormais le statut dédié 'website_reservation'.
@@ -561,11 +581,14 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
     }
   };
 
-  // Compteurs des chips KPI — calculés sur les réservations effectivement visibles.
+  // Compteurs des onglets : calculés sur le flux en cours qui correspond à la
+  // recherche / origine / dettes, indépendamment de l'onglet sélectionné —
+  // sinon tous les autres onglets affichaient 0.
+  const countable = reservations.filter(r => isVisibleInPlanner(r.status) && matchesCommonFilters(r));
   const kpiCounts = {
-    pending:   filteredReservations.filter(r => r.status === 'pending').length,
-    confirmed: filteredReservations.filter(r => r.status === 'confirmed').length,
-    active:    filteredReservations.filter(r => r.status === 'active').length,
+    pending:   countable.filter(r => r.status === 'pending').length,
+    confirmed: countable.filter(r => r.status === 'confirmed').length,
+    active:    countable.filter(r => r.status === 'active').length,
     debt:      filteredReservations.filter(r => {
       const paid = (r.payments && r.payments.length > 0)
         ? r.payments.reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0)
@@ -697,6 +720,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
     { value: 'pending',   label: lang === 'fr' ? 'En attente' : 'في الانتظار', icon: Clock,       count: kpiCounts.pending },
     { value: 'confirmed', label: lang === 'fr' ? 'Confirmées' : 'مؤكدة',       icon: CircleCheck, count: kpiCounts.confirmed },
     { value: 'active',    label: lang === 'fr' ? 'Actives'    : 'نشطة',        icon: Zap,         count: kpiCounts.active },
+    { value: 'completed', label: lang === 'fr' ? 'Terminées'  : 'منتهية',      icon: Flag,        count: completedCount },
   ];
 
   return (
@@ -738,7 +762,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
           <SearchField
             value={searchQuery}
             onChange={setSearchQuery}
-            placeholder={lang === 'fr' ? 'Nom, véhicule ou téléphone…' : 'الاسم أو المركبة أو الهاتف…'}
+            placeholder={lang === 'fr' ? 'Rechercher (même terminées)…' : 'بحث (حتى المنتهية)…'}
           />
         </div>
 
@@ -1237,8 +1261,19 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
         <div className="text-center py-12">
           <Calendar className="w-16 h-16 text-slate-300 mx-auto mb-4" />
           <p className="text-slate-500 text-lg">
-            {lang === 'fr' ? 'Aucune réservation trouvée' : 'لم يتم العثور على حجوزات'}
+            {isSearching
+              ? (lang === 'fr' ? `Aucun résultat pour « ${searchQuery.trim()} »` : `لا توجد نتائج لـ « ${searchQuery.trim()} »`)
+              : filterStatus === 'completed'
+                ? (lang === 'fr' ? 'Aucune réservation terminée' : 'لا توجد حجوزات منتهية')
+                : (lang === 'fr' ? 'Aucune réservation trouvée' : 'لم يتم العثور على حجوزات')}
           </p>
+          {isSearching && (
+            <p className="text-saas-text-muted text-sm mt-2">
+              {lang === 'fr'
+                ? 'La recherche couvre aussi les réservations terminées : nom, véhicule, plaque ou téléphone.'
+                : 'البحث يشمل أيضًا الحجوزات المنتهية: الاسم، المركبة، اللوحة أو الهاتف.'}
+            </p>
+          )}
         </div>
       )}
         </>
