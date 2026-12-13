@@ -1,6 +1,6 @@
 import React from 'react';
 import { Language } from '../../types';
-import { DEFAULT_AGENCY_NAME } from '../../utils/branding';
+import { DEFAULT_AGENCY_NAME, agencyInitials } from '../../utils/branding';
 
 /**
  * Logo du site, tel qu'il apparaît dans la navbar.
@@ -37,7 +37,7 @@ export const SiteLogo: React.FC<{
     );
   }
 
-  // Repli sans logo : monogramme CS chrome sur bouclier rouge + nom.
+  // Repli sans logo : monogramme de l'agence (initiales de son nom) sur bouclier rouge + nom.
   return (
     <div className={`flex items-center gap-3 ${className}`}>
       <div
@@ -53,7 +53,7 @@ export const SiteLogo: React.FC<{
         }}
         aria-hidden="true"
       >
-        CS
+        {agencyInitials(name)}
       </div>
       <div className="hidden sm:block leading-tight">
         <div className="font-black text-xl text-vel-ink" style={{ fontFamily: 'var(--font-display)' }}>

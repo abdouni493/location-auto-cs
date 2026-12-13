@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { CarDetailsModal } from './CarDetailsModal';
 import { isSpecialOfferCurrent } from '../../utils/specialOffers';
 import { carEurRate, dzdToEur, formatMoney } from '../../utils/currency';
+import { CarImage } from './CarImage';
 
 interface SpecialOffersListingProps {
   lang: Language;
@@ -85,11 +86,10 @@ export const SpecialOffersListing: React.FC<SpecialOffersListingProps> = ({
               >
                 {/* Image with Discount Badge */}
                 <div className="relative h-64 overflow-hidden bg-vel-abyss">
-                  <img
-                    src={offer.car.images?.[0] || `https://picsum.photos/seed/car/400/300`}
+                  <CarImage
+                    src={offer.car.images?.[0]}
                     alt={`${offer.car.brand} ${offer.car.model}`}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
-                    referrerPolicy="no-referrer"
+                    className="group-hover:scale-110 transition-transform duration-700"
                   />
                   <div className="absolute inset-0" style={{
                     background: 'linear-gradient(to top, rgba(8, 8, 10,0.85), transparent 60%)',
@@ -152,7 +152,7 @@ export const SpecialOffersListing: React.FC<SpecialOffersListingProps> = ({
                     style={{ background: 'rgba(200, 16, 46, 0.06)', border: '1px solid rgba(200, 16, 46, 0.2)' }}>
                     {/* Old price */}
                     <div className="flex items-center justify-between">
-                      <div className="line-through" style={{ color: 'rgba(0, 0, 0, 0.72)' }}>
+                      <div className="line-through" style={{ color: 'rgba(255, 255, 255, 0.55)' }}>
                         <p className="text-lg font-bold">
                           {offer.oldPrice.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
                         </p>

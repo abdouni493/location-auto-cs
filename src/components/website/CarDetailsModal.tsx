@@ -3,6 +3,7 @@ import { Language, Car } from '../../types';
 import { motion } from 'motion/react';
 import { X, Fuel, Settings, Users, DoorOpen, Palette, Gauge } from 'lucide-react';
 import { carPricesEur, formatMoney } from '../../utils/currency';
+import { CarImage } from './CarImage';
 
 interface CarDetailsModalProps {
   lang: Language;
@@ -28,7 +29,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
       style={{ background: 'rgba(0, 0, 0, 0.60)', backdropFilter: 'blur(12px)' }}
     >
       <motion.div
@@ -37,7 +38,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
         exit={{ scale: 0.9, opacity: 0, y: 20 }}
         transition={{ type: 'spring', stiffness: 300, damping: 30 }}
         onClick={e => e.stopPropagation()}
-        className="relative rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto"
+        className="relative rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto overscroll-contain"
         style={{
           background: 'var(--color-vel-surface)',
           border: '1px solid rgba(200, 16, 46, 0.2)',
@@ -61,28 +62,19 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
         </motion.button>
 
         {/* Car Image */}
-        <div className="relative h-80 overflow-hidden rounded-t-3xl bg-vel-abyss">
-          {car.images?.[0] ? (
-            <img
-              src={car.images[0]}
-              alt={`${car.brand} ${car.model}`}
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-vel-dim text-6xl">🚗</div>
-          )}
+        <div className="relative h-56 sm:h-80 overflow-hidden rounded-t-3xl bg-vel-abyss">
+          <CarImage src={car.images?.[0]} alt={`${car.brand} ${car.model}`} iconSize={64} loading="eager" />
           <div className="absolute inset-0" style={{
             background: 'linear-gradient(to top, rgba(8, 8, 10,0.95) 0%, rgba(8, 8, 10,0.3) 50%, transparent 100%)',
           }} />
 
           {/* Car name on image — le dégradé sombre reste, donc texte clair */}
-          <div className="absolute bottom-6 left-6">
-            <h2 className="font-black text-4xl text-white leading-none" style={{ fontFamily: 'var(--font-display)' }}>
+          <div className="absolute bottom-4 left-5 right-5 sm:bottom-6 sm:left-6">
+            <h2 className="font-black text-3xl sm:text-4xl text-white leading-none" style={{ fontFamily: 'var(--font-display)' }}>
               {car.brand}{' '}
               <span style={{ color: 'var(--color-vel-cta-bright)' }}>{car.model}</span>
             </h2>
-            <p className="text-vel-slate mt-1">
+            <p className="text-vel-slate text-sm sm:text-base mt-1 truncate">
               {car.registration} · {car.year}
               {car.vin && ` · ${car.vin}`}
             </p>
@@ -90,7 +82,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
         </div>
 
         {/* Content */}
-        <div className="p-8 space-y-8">
+        <div className="p-5 sm:p-8 space-y-6 sm:space-y-8">
 
           {/* Description publique du véhicule */}
           {car.description && (
@@ -111,7 +103,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               {specs.map((spec, i) => (
-                <div key={i} className="vel-glass rounded-xl p-4 flex items-center gap-3">
+                <div key={i} className="vel-glass rounded-xl p-3 sm:p-4 flex items-center gap-3 min-w-0">
                   <spec.icon size={16} className="flex-shrink-0" style={{ color: 'var(--color-vel-cta-bright)' }} />
                   <div className="min-w-0">
                     <p className="text-vel-muted text-xs">{spec.label[lang]}</p>
@@ -128,37 +120,38 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
               style={{ color: 'var(--color-vel-cta-bright)', fontFamily: 'var(--font-display)' }}>
               {{ fr: 'Tarifs', ar: 'الأسعار' }[lang]}
             </h3>
-            <div className="grid grid-cols-3 gap-3 mb-3">
-              <div className="vel-glass-accent rounded-xl p-4 text-center">
-                <p className="font-black text-2xl" style={{ color: 'var(--color-vel-cta-bright)', fontFamily: 'var(--font-display)' }}>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-3">
+              <div className="vel-glass-accent rounded-xl px-1.5 py-3 sm:p-4 text-center min-w-0">
+                <p className="font-black text-lg sm:text-2xl whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)', fontFamily: 'var(--font-display)' }}>
                   {car.priceDay.toLocaleString()}
                 </p>
-                <p className="text-vel-muted text-xs mt-1">
+                <p className="text-vel-muted text-[11px] sm:text-xs mt-1">
                   {{ fr: 'DA / jour', ar: 'د.ج / يوم' }[lang]}
                 </p>
-                <p className="font-bold text-xs mt-1" style={{ color: 'var(--color-vel-cta-bright)' }}>{formatMoney(eur.day, 'EUR')}</p>
+                <p className="font-bold text-[11px] sm:text-xs mt-1 whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>{formatMoney(eur.day, 'EUR')}</p>
               </div>
-              <div className="vel-glass rounded-xl p-4 text-center">
-                <p className="font-black text-2xl text-vel-slate" style={{ fontFamily: 'var(--font-display)' }}>
+              <div className="vel-glass rounded-xl px-1.5 py-3 sm:p-4 text-center min-w-0">
+                <p className="font-black text-lg sm:text-2xl text-vel-slate whitespace-nowrap" style={{ fontFamily: 'var(--font-display)' }}>
                   {car.priceWeek.toLocaleString()}
                 </p>
-                <p className="text-vel-muted text-xs mt-1">
+                <p className="text-vel-muted text-[11px] sm:text-xs mt-1">
                   {{ fr: 'DA / semaine', ar: 'د.ج / أسبوع' }[lang]}
                 </p>
-                <p className="font-bold text-xs mt-1 text-vel-muted">{formatMoney(eur.week, 'EUR')}</p>
+                <p className="font-bold text-[11px] sm:text-xs mt-1 text-vel-muted whitespace-nowrap">{formatMoney(eur.week, 'EUR')}</p>
               </div>
-              <div className="vel-glass rounded-xl p-4 text-center">
-                <p className="font-black text-2xl text-vel-slate" style={{ fontFamily: 'var(--font-display)' }}>
+              <div className="vel-glass rounded-xl px-1.5 py-3 sm:p-4 text-center min-w-0">
+                <p className="font-black text-lg sm:text-2xl text-vel-slate whitespace-nowrap" style={{ fontFamily: 'var(--font-display)' }}>
                   {car.priceMonth.toLocaleString()}
                 </p>
-                <p className="text-vel-muted text-xs mt-1">
+                <p className="text-vel-muted text-[11px] sm:text-xs mt-1">
                   {{ fr: 'DA / mois', ar: 'د.ج / شهر' }[lang]}
                 </p>
-                <p className="font-bold text-xs mt-1 text-vel-muted">{formatMoney(eur.month, 'EUR')}</p>
+                <p className="font-bold text-[11px] sm:text-xs mt-1 text-vel-muted whitespace-nowrap">{formatMoney(eur.month, 'EUR')}</p>
               </div>
             </div>
 
-            {/* Deposit */}
+            {/* Caution — masquée quand le véhicule n'en demande pas */}
+            {car.deposit > 0 && (
             <div className="rounded-xl p-4 flex items-center justify-between"
               style={{
                 background: 'rgba(200, 16, 46, 0.08)',
@@ -176,15 +169,16 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
                 🏦
               </div>
             </div>
+            )}
           </div>
 
           {/* Action Buttons */}
-          <div className="flex gap-4 pt-2" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.104)' }}>
+          <div className="flex gap-3 sm:gap-4 pt-4 sm:pt-2" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.104)' }}>
             <motion.button
               onClick={onClose}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
-              className="flex-1 btn-vel-ghost py-4"
+              className="flex-1 btn-vel-ghost py-3.5 sm:py-4"
             >
               {{ fr: 'Fermer', ar: 'إغلاق' }[lang]}
             </motion.button>
@@ -192,7 +186,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ lang, car, onC
               onClick={() => { onOrder(car); onClose(); }}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
-              className="flex-1 btn-vel-cta py-4"
+              className="flex-1 btn-vel-cta py-3.5 sm:py-4"
             >
               {{ fr: 'Réserver Maintenant', ar: 'احجز الآن' }[lang]}
             </motion.button>

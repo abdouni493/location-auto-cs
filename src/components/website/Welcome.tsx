@@ -471,7 +471,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
       </section>
 
       {/* ══ PRÉSENTATION — titre de marque + visuel 3D ══ */}
-      <section className="relative overflow-hidden py-24" style={{
+      <section className="relative overflow-hidden py-16 sm:py-24" style={{
         background: 'var(--color-vel-abyss)',
         borderTop: '1px solid var(--color-vel-border)',
       }}>
@@ -486,7 +486,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: '-80px' }}
               transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-              className="space-y-8">
+              className="space-y-6 sm:space-y-8">
 
               {/* Badge pill */}
               <motion.div
@@ -568,13 +568,15 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
 
             </motion.div>
 
-            {/* RIGHT: 3D (Spline) avec repli sur le visuel CSS statique */}
+            {/* RIGHT: 3D (Spline) avec repli sur le visuel CSS statique — purement
+                décoratif : masqué sur téléphone et tablette (un bloc vide de 500 px
+                et une scène WebGL coûteuse pour la batterie). */}
             <motion.div
               initial={{ opacity: 0, scale: 0.9 }}
               whileInView={{ opacity: 1, scale: 1 }}
               viewport={{ once: true }}
               transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }}
-              className="relative"
+              className="relative hidden lg:block"
             >
               {/* Glow halo */}
               <div className="absolute inset-0 pointer-events-none rounded-full" style={{
@@ -593,7 +595,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
 
 
       {/* ══ CONFIANCE & CONFORT — cartes à coche ══ */}
-      <section className="relative py-24 px-4 sm:px-6 lg:px-8" style={{
+      <section className="relative py-16 sm:py-24 px-4 sm:px-6 lg:px-8" style={{
         background: 'var(--color-vel-abyss)',
         borderTop: '1px solid var(--color-vel-border)',
         borderBottom: '1px solid var(--color-vel-border)',
@@ -604,7 +606,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.7 }}
-            className="text-center mb-16"
+            className="text-center mb-10 sm:mb-16"
           >
             <p className="font-bold text-xs tracking-[0.25em] uppercase mb-4"
               style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
@@ -617,7 +619,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
             </h2>
           </motion.div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
             {trustPoints.map((p, i) => (
               <motion.div
                 key={i}
@@ -626,7 +628,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
                 viewport={{ once: true }}
                 transition={{ duration: 0.6, delay: i * 0.12 }}
                 whileHover={{ y: -6 }}
-                className="relative overflow-hidden rounded-2xl p-7 flex flex-col gap-4 transition-all duration-300 cursor-default"
+                className="relative overflow-hidden rounded-2xl p-5 sm:p-7 flex flex-col gap-3 sm:gap-4 transition-all duration-300 cursor-default"
                 style={{
                   background: 'rgba(200, 16, 46, 0.04)',
                   border: '1px solid rgba(200, 16, 46, 0.09)',
@@ -668,7 +670,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
       </section>
 
       {/* ══ POURQUOI CHOISIR <ENSEIGNE> ? — icônes animées ══ */}
-      <section className="relative py-24 px-4 sm:px-6 lg:px-8 overflow-hidden" style={{ background: C.bg }}>
+      <section className="relative py-16 sm:py-24 px-4 sm:px-6 lg:px-8 overflow-hidden" style={{ background: C.bg }}>
         <div className="absolute inset-0 pointer-events-none" style={{
           background: `radial-gradient(ellipse 60% 50% at 50% 0%, ${C.accentDim}, transparent)`,
         }} />
@@ -679,7 +681,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.7 }}
-            className="text-center mb-16"
+            className="text-center mb-10 sm:mb-16"
           >
             <p className="font-bold text-xs tracking-[0.25em] uppercase mb-4"
               style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
@@ -690,7 +692,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
             </h2>
           </motion.div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-6">
             {whyUs.map((w, i) => (
               <motion.div
                 key={i}
@@ -699,7 +701,9 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
                 viewport={{ once: true }}
                 transition={{ duration: 0.55, delay: i * 0.1 }}
                 whileHover="hover"
-                className="group relative rounded-2xl p-6 text-center flex flex-col items-center gap-4 cursor-default"
+                className={`group relative rounded-2xl p-4 sm:p-6 text-center flex flex-col items-center gap-3 sm:gap-4 cursor-default ${
+                  whyUs.length % 2 === 1 && i === whyUs.length - 1 ? 'col-span-2 lg:col-span-1' : ''
+                }`}
                 style={{ background: C.surface, border: '1px solid var(--color-vel-border)', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.12)' }}
                 variants={{ hover: { y: -8, boxShadow: `0 18px 40px -12px rgba(200, 16, 46, 0.25)` } }}
               >
@@ -725,7 +729,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
                   </motion.div>
                 </div>
 
-                <h3 className="font-bold text-base text-vel-ink leading-snug" style={{ fontFamily: 'var(--font-display)' }}>
+                <h3 className="font-bold text-sm sm:text-base text-vel-ink leading-snug" style={{ fontFamily: 'var(--font-display)' }}>
                   {w.title[lang]}
                 </h3>
 
@@ -748,7 +752,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
       <ShowcaseBand lang={lang} onReserve={onStartRenting} imageUrl={showcaseImage} />
 
       {/* ══ CTA BANNER ══ */}
-      <section className="relative py-24 px-4 sm:px-6 lg:px-8 overflow-hidden" style={{ background: C.bg }}>
+      <section className="relative py-16 sm:py-24 px-4 sm:px-6 lg:px-8 overflow-hidden" style={{ background: C.bg }}>
         <div className="absolute inset-0 pointer-events-none" style={{
           background: `radial-gradient(ellipse at center, ${C.accentDim}, transparent 65%)`,
         }} />
@@ -766,17 +770,17 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
           transition={{ duration: 0.8 }}
           className="max-w-4xl mx-auto text-center relative z-10"
         >
-          <h2 className="font-black text-5xl text-vel-ink mb-6" style={{ fontFamily: 'var(--font-display)' }}>
+          <h2 className="font-black text-4xl sm:text-5xl text-vel-ink mb-5 sm:mb-6" style={{ fontFamily: 'var(--font-display)' }}>
             {{ fr: 'Prêt à prendre la route ?', ar: 'مستعد للانطلاق؟' }[lang]}
           </h2>
-          <p className="text-vel-slate text-lg mb-10">
+          <p className="text-vel-slate text-base sm:text-lg mb-8 sm:mb-10">
             {{ fr: "Réservez votre véhicule dès aujourd'hui et vivez l'expérience.", ar: 'احجز سيارتك اليوم وعش التجربة.' }[lang]}
           </p>
           <motion.button
             onClick={onStartRenting}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className="inline-flex items-center gap-2 text-lg px-12 py-5 rounded-xl font-bold transition-all duration-300"
+            className="inline-flex items-center justify-center gap-2 text-base sm:text-lg px-8 sm:px-12 py-4 sm:py-5 rounded-xl font-bold transition-all duration-300 w-full sm:w-auto"
             style={{
               fontFamily: 'var(--font-display)',
               background: `linear-gradient(135deg, ${C.gold}, ${C.accent})`,

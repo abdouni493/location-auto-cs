@@ -9,7 +9,7 @@ import React, { useEffect, useState } from 'react';
  *
  *   • `logo`        — le wordmark de l'agence, sur fond NOIR OPAQUE, ratio 3:2.
  *                     Il part tel quel dans les documents imprimés.
- *   • `navbar_logo` — l'écusson « CS », sur fond TRANSPARENT, encre quasi carrée.
+ *   • `navbar_logo` — l'écusson de l'agence, sur fond TRANSPARENT, encre quasi carrée.
  *
  * L'écusson est le seul des deux qui tienne dans une pastille : il est carré et
  * détouré. Mais son encre n'occupe que ~34 % de la largeur de son canevas, le

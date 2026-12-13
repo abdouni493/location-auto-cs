@@ -61,7 +61,7 @@ export interface CarOwnerInfo {
   carId: string;
   ownerName: string;          // 👤 privé
   ownerPhone?: string;        // 📞 privé
-  internalRef?: string;       // 🚗 CS-001… (généré par la DB, lecture seule côté UI)
+  internalRef?: string;       // 🚗 VH-001… (généré par la DB, lecture seule côté UI)
   consignmentDate?: string;   // 📅 date de dépôt
   commissionType: CommissionType; // 💰
   commissionValue: number;

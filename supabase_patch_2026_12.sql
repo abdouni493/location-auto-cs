@@ -14,6 +14,8 @@
 --  3. Check-list d'inspection : catégories semées en anglais alors que
 --     l'application attend securite / equipements / confort (l'étape
 --     « Inspection départ » s'affichait vide).
+--  4. Références internes des véhicules de propriétaires : préfixe neutre
+--     VH-001… au lieu de l'ancien CS-001… (initiales d'une ancienne enseigne).
 -- ============================================================================
 
 -- 1. Synchronisation website_settings → agency_settings ----------------------
@@ -56,6 +58,20 @@ update public.inspection_checklist_items
                     when 'cleanliness' then 'confort'
                   end
  where category in ('security', 'equipment', 'comfort', 'cleanliness');
+
+-- 4. Référence interne des véhicules de propriétaires ---------------------------
+create or replace function public.set_car_owner_internal_ref()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_next int;
+begin
+  if new.internal_ref is null or btrim(new.internal_ref) = '' then
+    select coalesce(max((regexp_replace(internal_ref, '\D', '', 'g'))::int), 0) + 1
+      into v_next from public.car_owners where internal_ref ~ '^[A-Za-z]{1,4}-\d+$';
+    new.internal_ref := 'VH-' || lpad(v_next::text, 3, '0');
+  end if;
+  return new;
+end;
+$$;
 
 -- Recharge le cache de schéma de l'API (nouvelle colonne visible tout de suite).
 notify pgrst, 'reload schema';

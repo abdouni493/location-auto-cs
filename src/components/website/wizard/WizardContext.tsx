@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Language, Car, Agency, SpecialOffer, ReservationStep2, AdditionalService, ProtectionAssurance } from '../../../types';
 import { DatabaseService } from '../../../services/DatabaseService';
 import { getCurrentSpecialOfferForCar } from '../../../utils/specialOffers';
@@ -139,12 +139,16 @@ interface WizardContextValue {
   // Tous ces montants sont en DINARS : le dinar est la devise de référence.
   days: number;
   promo: SpecialOffer | undefined;
+  /** Offre spéciale en cours pour n'importe quelle voiture (grille de sélection). */
+  offerForCar: (carId: string) => SpecialOffer | undefined;
   /** Tarifs unitaires du véhicule retenus pour le calcul (jour / semaine / mois). */
   unitPrices: RentalUnitPrices;
   /** Décomposition mois + semaines + jours appliquée au prix du véhicule. */
   breakdown: RentalPriceBreakdown;
   /** Applique la décomposition forfaitaire à une durée arbitraire (propositions). */
   priceForDays: (n: number) => number;
+  /** Idem avec l'offre spéciale en cours (égal à priceForDays sans offre). */
+  offerPriceForDays: (n: number) => number;
   basePrice: number;
   discount: number;
   servicesTotal: number;
@@ -438,6 +442,10 @@ export const ReservationWizardProvider: React.FC<ProviderProps> = ({
   }, [range.from, range.to]);
 
   const promo = car ? getCurrentSpecialOfferForCar(car.id, specialOffers) : undefined;
+  const offerForCar = useCallback(
+    (carId: string) => getCurrentSpecialOfferForCar(carId, specialOffers),
+    [specialOffers],
+  );
 
   // Tarifs unitaires de la fiche véhicule. Une semaine/un mois absent retombe
   // sur le forfait inférieur (cf. resolveUnits dans rentalPricing).
@@ -477,6 +485,17 @@ export const ReservationWizardProvider: React.FC<ProviderProps> = ({
     [promo, promoRatio, days, unitPrices],
   );
   const discount = promoBreakdown ? Math.max(0, Math.round(basePrice - promoBreakdown.total)) : 0;
+  /** Prix d'une durée quelconque, offre spéciale déduite — même arrondi que `discount`. */
+  const offerPriceForDays = (n: number) => {
+    const full = priceForDays(n);
+    if (!(promoRatio < 1)) return full;
+    const discounted = computeRentalBasePrice(n, {
+      day: unitPrices.day * promoRatio,
+      week: unitPrices.week * promoRatio,
+      month: unitPrices.month * promoRatio,
+    }).total;
+    return full - Math.max(0, Math.round(full - discounted));
+  };
   const servicesTotal = selectedServices.reduce((sum, s) => sum + s.price, 0);
   const assuranceTotal = selectedAssurance ? selectedAssurance.pricePerDay * days : 0;
   const subtotal = Math.max(0, basePrice - discount + servicesTotal + assuranceTotal);
@@ -634,7 +653,7 @@ export const ReservationWizardProvider: React.FC<ProviderProps> = ({
     availableServices, loadingServices, selectedServices, toggleService,
     notes, setNotes,
     promoInput, setPromoInput, promoStatus, promoDiscountPct, verifyPromo, clearPromo,
-    days, promo, unitPrices, breakdown, priceForDays,
+    days, promo, offerForCar, unitPrices, breakdown, priceForDays, offerPriceForDays,
     basePrice, discount, servicesTotal, assuranceTotal, promoDiscount, delivery, deliveryTotal,
     clientDeliveryTotal, ownerPaysDelivery, total,
     paymentCurrency, setPaymentCurrency, eurRate, totalEur, money,

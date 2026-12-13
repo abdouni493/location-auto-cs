@@ -83,6 +83,18 @@ const toFavicon = (src: string): Promise<string> =>
 /** Nom affiché tant que l'agence n'a pas saisi le sien (Paramètres). */
 export const DEFAULT_AGENCY_NAME = 'Mon Agence';
 
+/**
+ * Monogramme de l'agence (deux lettres au plus) tiré de son nom :
+ * « Mon Agence » → « MA », « Autoloc » → « AU ». Sert de logo de repli.
+ */
+export const agencyInitials = (name?: string | null): string => {
+  const words = (name || DEFAULT_AGENCY_NAME).trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1
+    ? words.slice(0, 2).map(w => Array.from(w)[0])
+    : Array.from(words[0] || 'A').slice(0, 2);
+  return letters.join('').toUpperCase();
+};
+
 /** Libellé neutre quand l'agence n'a pas encore saisi son nom. */
 const AGENCY_FALLBACK = { fr: "l'agence", ar: 'الوكالة' } as const;
 

@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { Fuel, Settings, Users, DoorOpen, Gauge } from 'lucide-react';
 import { getCurrentSpecialOfferForCar } from '../../utils/specialOffers';
 import { carPricesEur, carEurRate, dzdToEur, formatMoney } from '../../utils/currency';
+import { CarImage } from './CarImage';
 
 /**
  * Grille commune aux deux pages : 2 cartes par rangée sur téléphone (soit
@@ -82,12 +83,10 @@ export const PublicCarCard: React.FC<PublicCarCardProps> = ({
     >
       {/* Image compacte */}
       <div className="relative aspect-[4/3] overflow-hidden bg-vel-abyss">
-        <img
-          src={car.images?.[0] || 'https://picsum.photos/seed/car/400/300'}
+        <CarImage
+          src={car.images?.[0]}
           alt={`${car.brand} ${car.model}`}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-          loading="lazy"
-          referrerPolicy="no-referrer"
+          className="group-hover:scale-105 transition-transform duration-500"
         />
         <div className="absolute inset-0" style={{ background: 'linear-gradient(to top, rgba(8, 8, 10,0.7), transparent 55%)' }} />
         <div className="absolute top-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-bold backdrop-blur-sm"
@@ -101,7 +100,7 @@ export const PublicCarCard: React.FC<PublicCarCardProps> = ({
           </div>
         )}
         {busyToday && (
-          <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md text-[9px] font-bold text-white backdrop-blur-sm"
+          <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold text-white backdrop-blur-sm"
             style={{ background: 'rgba(8, 8, 10, 0.7)', border: '1px solid rgba(255,255,255,0.16)', fontFamily: 'var(--font-display)' }}>
             {car.status === 'maintenance'
               ? { fr: 'En maintenance', ar: 'في الصيانة' }[lang]
@@ -117,66 +116,75 @@ export const PublicCarCard: React.FC<PublicCarCardProps> = ({
           <h3 className="font-black text-sm text-vel-ink truncate" style={{ fontFamily: 'var(--font-display)' }}>
             {car.brand} <span style={{ color: 'var(--color-vel-cta-bright)' }}>{car.model}</span>
           </h3>
-          <p className="text-vel-muted text-[10px] truncate">{car.registration} · {car.color}</p>
+          <p className="text-vel-muted text-[11px] truncate">{car.registration} · {car.color}</p>
         </div>
 
         {/* Description publique (jamais de données propriétaire ici) */}
         {car.description && (
-          <p className="text-vel-muted text-[10px] leading-snug line-clamp-2">{car.description}</p>
+          <p className="text-vel-muted text-[11px] leading-snug line-clamp-2">{car.description}</p>
         )}
 
         {/* Specs : tous les détails en micro-puces */}
         <div className="flex flex-wrap gap-1">
           {specs.map((s, i) => (
             <span key={i}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium text-vel-slate"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] sm:text-[11px] font-medium text-vel-slate"
               style={{ background: 'rgba(255, 255, 255, 0.078)', border: '1px solid rgba(255, 255, 255, 0.091)' }}>
-              <s.icon size={9} style={{ color: 'var(--color-vel-cta-bright)' }} />
+              <s.icon size={10} style={{ color: 'var(--color-vel-cta-bright)' }} />
               {s.value}
             </span>
           ))}
         </div>
 
         {/* Tous les tarifs, en rangées compactes — dinar puis contre-valeur euro */}
-        <div className="rounded-lg px-2.5 py-2 space-y-1 mt-auto"
+        <div className="rounded-lg px-2 sm:px-2.5 py-2 space-y-1 mt-auto"
           style={{ background: 'rgba(200, 16, 46, 0.05)', border: '1px solid rgba(200, 16, 46, 0.1)' }}>
-          <div className="flex justify-between items-start gap-2 text-[10px]">
+          <div className="flex justify-between items-start gap-1.5 text-[11px]">
             <span className="text-vel-muted pt-px">{{ fr: 'Jour', ar: 'يوم' }[lang]}</span>
             <span className="text-right">
               {promo ? (
-                <span className="font-black text-xs block" style={{ color: 'var(--color-vel-cta-bright)' }}>
-                  <span className="line-through mr-1 font-medium" style={{ color: 'rgba(255,255,255,0.7)' }}>
-                    {car.priceDay.toLocaleString()}
+                <>
+                  {/* Ancien prix sur sa propre ligne : le nouveau tient sur une ligne même en carte étroite */}
+                  <span className="line-through font-medium text-[10px] block whitespace-nowrap" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                    {car.priceDay.toLocaleString()} DA
                   </span>
-                  {promo.newPrice.toLocaleString()} DA
-                </span>
+                  <span className="font-black text-[13px] block whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>
+                    {promo.newPrice.toLocaleString()} DA
+                  </span>
+                </>
               ) : (
-                <span className="font-black text-xs block" style={{ color: 'var(--color-vel-cta-bright)' }}>{car.priceDay.toLocaleString()} DA</span>
+                <span className="font-black text-[13px] block whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>{car.priceDay.toLocaleString()} DA</span>
               )}
-              <span className="font-bold text-[9px] block text-vel-muted">
+              <span className="font-bold text-[10px] block text-vel-muted whitespace-nowrap">
                 {formatMoney(promoEur ?? eur.day, 'EUR')}
               </span>
             </span>
           </div>
-          <div className="flex justify-between items-start gap-2 text-[10px]">
+          <div className="flex justify-between items-start gap-1.5 text-[11px]">
             <span className="text-vel-muted pt-px">{{ fr: 'Semaine', ar: 'أسبوع' }[lang]}</span>
             <span className="text-right">
-              <span className="font-bold text-vel-slate block">{car.priceWeek.toLocaleString()} DA</span>
-              <span className="font-bold text-[9px] block text-vel-muted">{formatMoney(eur.week, 'EUR')}</span>
+              <span className="font-bold text-vel-slate block whitespace-nowrap">{car.priceWeek.toLocaleString()} DA</span>
+              <span className="font-bold text-[10px] block text-vel-muted whitespace-nowrap">{formatMoney(eur.week, 'EUR')}</span>
             </span>
           </div>
-          <div className="flex justify-between items-start gap-2 text-[10px]">
+          <div className="flex justify-between items-start gap-1.5 text-[11px]">
             <span className="text-vel-muted pt-px">{{ fr: 'Mois', ar: 'شهر' }[lang]}</span>
             <span className="text-right">
-              <span className="font-bold text-vel-slate block">{car.priceMonth.toLocaleString()} DA</span>
-              <span className="font-bold text-[9px] block text-vel-muted">{formatMoney(eur.month, 'EUR')}</span>
+              <span className="font-bold text-vel-slate block whitespace-nowrap">{car.priceMonth.toLocaleString()} DA</span>
+              <span className="font-bold text-[10px] block text-vel-muted whitespace-nowrap">{formatMoney(eur.month, 'EUR')}</span>
             </span>
           </div>
-          <div className="flex justify-between items-start gap-2 text-[10px] pt-1" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.078)' }}>
+          <div className="flex justify-between items-start gap-1.5 text-[11px] pt-1" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.078)' }}>
             <span className="text-vel-muted pt-px">{{ fr: 'Caution', ar: 'الكفالة' }[lang]}</span>
             <span className="text-right">
-              <span className="font-bold block" style={{ color: 'var(--color-vel-cta-bright)' }}>{car.deposit.toLocaleString()} DA</span>
-              <span className="font-bold text-[9px] block text-vel-muted">{formatMoney(eur.deposit, 'EUR')}</span>
+              {car.deposit > 0 ? (
+                <>
+                  <span className="font-bold block whitespace-nowrap" style={{ color: 'var(--color-vel-cta-bright)' }}>{car.deposit.toLocaleString()} DA</span>
+                  <span className="font-bold text-[10px] block text-vel-muted whitespace-nowrap">{formatMoney(eur.deposit, 'EUR')}</span>
+                </>
+              ) : (
+                <span className="font-bold block text-vel-slate">{{ fr: 'Aucune', ar: 'بدون' }[lang]}</span>
+              )}
             </span>
           </div>
         </div>
@@ -187,7 +195,7 @@ export const PublicCarCard: React.FC<PublicCarCardProps> = ({
             e.stopPropagation();
             onOrder(car);
           }}
-          className="btn-vel-cta vel-sheen w-full py-2 text-xs"
+          className="btn-vel-cta vel-sheen w-full py-2.5 text-xs"
         >
           {{ fr: 'Réserver', ar: 'احجز' }[lang]}
         </button>

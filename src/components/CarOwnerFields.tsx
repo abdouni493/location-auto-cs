@@ -201,7 +201,7 @@ export const CarOwnerFields: React.FC<CarOwnerFieldsProps> = ({ value, onChange,
               disabled
               dir="ltr"
               className="cursor-not-allowed opacity-70"
-              placeholder="CS-001"
+              placeholder="VH-001"
             />
           </Field>
           <Field label={T('Date de dépôt', 'تاريخ الإيداع')}>

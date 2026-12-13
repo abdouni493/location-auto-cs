@@ -10,7 +10,7 @@ export interface CarOwnerRow {
   car_id?: string
   owner_name: string
   owner_phone?: string
-  /** Généré par un trigger DB (CS-001, CS-002…) — ne jamais l'envoyer à l'insert. */
+  /** Généré par un trigger DB (VH-001, VH-002…) — ne jamais l'envoyer à l'insert. */
   internal_ref?: string
   consignment_date?: string
   commission_type: 'amount' | 'percentage' | 'per_day'
@@ -155,7 +155,7 @@ export async function addCar(carData: AddCarData): Promise<{ success: boolean; c
     }
 
     // Véhicule en conciergerie : les données du propriétaire vont dans `car_owners`.
-    // `internal_ref` est volontairement absent — le trigger DB le génère (CS-001…).
+    // `internal_ref` est volontairement absent — le trigger DB le génère (VH-001…).
     if (carData.ownership_type === 'consignment' && carData.owner) {
       const { error: ownerError } = await supabase
         .from('car_owners')

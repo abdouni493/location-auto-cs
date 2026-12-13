@@ -127,7 +127,7 @@ create table if not exists public.car_owners (
   car_id                  uuid not null unique references public.cars(id) on delete cascade,
   owner_name              text not null,
   owner_phone             text,
-  internal_ref            text unique,                       -- CS-001, CS-002… (trigger)
+  internal_ref            text unique,                       -- VH-001, VH-002… (trigger)
   consignment_date        date default current_date,
   commission_type         text not null default 'percentage',
   commission_value        numeric not null default 0,
@@ -1081,15 +1081,17 @@ create trigger trg_workers_protect
 -- 10. BUSINESS TRIGGERS
 -- ============================================================================
 
--- 10.1 car_owners : internal reference CS-001, CS-002…
+-- 10.1 car_owners : référence interne VH-001, VH-002… (préfixe neutre ; la
+--      numérotation continue après les références déjà attribuées, quel que soit
+--      leur préfixe)
 create or replace function public.set_car_owner_internal_ref()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare v_next int;
 begin
   if new.internal_ref is null or btrim(new.internal_ref) = '' then
     select coalesce(max((regexp_replace(internal_ref, '\D', '', 'g'))::int), 0) + 1
-      into v_next from public.car_owners where internal_ref ~ '^CS-\d+$';
-    new.internal_ref := 'CS-' || lpad(v_next::text, 3, '0');
+      into v_next from public.car_owners where internal_ref ~ '^[A-Za-z]{1,4}-\d+$';
+    new.internal_ref := 'VH-' || lpad(v_next::text, 3, '0');
   end if;
   return new;
 end;

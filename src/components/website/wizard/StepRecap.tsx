@@ -130,7 +130,7 @@ export const StepRecap: React.FC = () => {
                   onClick={() => setPaymentCurrency(cur)}
                   disabled={isSubmitting}
                   aria-pressed={active}
-                  className="px-4 py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="px-3 sm:px-4 py-3 rounded-xl font-bold text-sm whitespace-nowrap transition-all flex items-center justify-center gap-1.5 sm:gap-2 disabled:opacity-50"
                   style={{
                     background: active ? 'rgba(200, 16, 46, 0.14)' : 'var(--color-vel-elevated)',
                     border: active ? '2px solid var(--color-vel-cta)' : '1px solid rgba(255, 255, 255, 0.156)',
@@ -277,7 +277,7 @@ export const StepRecap: React.FC = () => {
                     onChange={e => setPromoInput(e.target.value.toUpperCase())}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); verifyPromo(); } }}
                     placeholder={lang === 'fr' ? 'Ex : A7KP93QD' : 'مثال: A7KP93QD'}
-                    className={`${inputClass} flex-1 font-mono font-bold tracking-widest uppercase`}
+                    className={`${inputClass} flex-1 min-w-0 font-mono font-bold tracking-wider sm:tracking-widest uppercase`}
                     style={inputStyle}
                     onFocus={focusInput} onBlur={blurInput}
                     disabled={promoStatus === 'checking'}
@@ -285,7 +285,7 @@ export const StepRecap: React.FC = () => {
                   <button
                     onClick={verifyPromo}
                     disabled={!promoInput.trim() || promoStatus === 'checking'}
-                    className="px-5 rounded-xl font-bold text-sm transition-all flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-4 sm:px-5 flex-shrink-0 rounded-xl font-bold text-sm transition-all flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                     style={{
                       background: 'rgba(200, 16, 46, 0.08)',
                       border: '1px solid rgba(200, 16, 46, 0.3)',
@@ -326,10 +326,10 @@ export const StepRecap: React.FC = () => {
             </div>
           )}
 
-          <div className="flex justify-between items-center px-4 py-4 rounded-2xl"
+          <div className="flex justify-between items-center gap-3 px-4 py-4 rounded-2xl"
             style={{ background: 'rgba(200, 16, 46, 0.06)', border: '1px solid rgba(200, 16, 46, 0.2)' }}>
-            <div>
-              <span className="font-black text-vel-ink block" style={{ fontFamily: 'var(--font-display)' }}>
+            <div className="min-w-0">
+              <span className="font-black text-vel-ink block text-sm sm:text-base" style={{ fontFamily: 'var(--font-display)' }}>
                 {{ fr: 'TOTAL À PAYER', ar: 'المجموع المستحق' }[lang]}
               </span>
               <span className="text-xs text-vel-muted">
@@ -338,7 +338,7 @@ export const StepRecap: React.FC = () => {
                   : { fr: 'réglé en dinars', ar: 'يُدفع بالدينار' }[lang]}
               </span>
             </div>
-            <span className="font-black text-3xl text-right" style={{ color: C.accent, fontFamily: 'var(--font-display)', textShadow: '0 0 20px rgba(200, 16, 46, 0.2)' }}>
+            <span className="font-black text-2xl sm:text-3xl text-right whitespace-nowrap" style={{ color: C.accent, fontFamily: 'var(--font-display)', textShadow: '0 0 20px rgba(200, 16, 46, 0.2)' }}>
               {money(total)}
             </span>
           </div>

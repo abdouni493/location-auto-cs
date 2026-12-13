@@ -7,6 +7,7 @@ import { CarBookingCalendar } from './CarBookingCalendar';
 import { SectionCard, SectionTitle, FieldLabel, inputClass, inputStyle, focusInput, blurInput, C, fromYmd, toYmd } from './wizardUi';
 import { carPricesEur, formatMoney } from '../../../utils/currency';
 import { describeRentalBreakdown, DAYS_PER_WEEK, DAYS_PER_MONTH } from '../../../utils/rentalPricing';
+import { CarImage } from '../CarImage';
 
 /**
  * Étape 1 — Choisir une voiture + dates.
@@ -21,7 +22,7 @@ export const StepCarDates: React.FC = () => {
     departureTime, setDepartureTime, returnTime, setReturnTime,
     blockedRanges, loadingBlocked, days, promo, total,
     search, availableCars, loadingAvailability, agencies,
-    unitPrices, breakdown, priceForDays,
+    unitPrices, breakdown, priceForDays, offerPriceForDays, offerForCar,
   } = useWizard();
 
   // Proposition de durée refusée parce qu'elle chevauche une période réservée.
@@ -112,7 +113,12 @@ export const StepCarDates: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredCars.map((c, i) => (
+            {filteredCars.map((c, i) => {
+              // Offre spéciale en cours : même prix que sur les pages Offres / Spéciales
+              const offer = offerForCar(c.id);
+              const hasOffer = !!offer && offer.newPrice > 0 && offer.newPrice < c.priceDay;
+              const dayEur = carPricesEur(c).day;
+              return (
               <motion.button
                 key={c.id}
                 initial={{ opacity: 0, y: 24 }}
@@ -133,17 +139,18 @@ export const StepCarDates: React.FC = () => {
                 }}
               >
                 <div className="h-40 overflow-hidden relative" style={{ background: C.surface }}>
-                  {c.images?.[0] ? (
-                    <img src={c.images[0]} alt={c.model} loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-600"
-                      referrerPolicy="no-referrer" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-5xl">🚗</div>
-                  )}
+                  <CarImage src={c.images?.[0]} alt={`${c.brand} ${c.model}`}
+                    className="group-hover:scale-110 transition-transform duration-600" />
                   <div className="absolute top-3 left-3 px-2 py-0.5 rounded-lg text-xs font-bold"
                     style={{ background: 'rgba(200, 16, 46, 0.1)', border: '1px solid rgba(200, 16, 46, 0.25)', color: C.accent, fontFamily: 'var(--font-display)' }}>
                     {c.year}
                   </div>
+                  {hasOffer && (
+                    <div className="absolute top-3 right-3 px-2 py-0.5 rounded-lg text-xs font-bold text-white"
+                      style={{ background: 'rgba(200, 16, 46, 0.95)', fontFamily: 'var(--font-display)' }}>
+                      -{Math.round((1 - offer!.newPrice / c.priceDay) * 100)}%
+                    </div>
+                  )}
                 </div>
                 <div className="p-5">
                   <h3 className="font-black text-vel-ink text-base mb-0.5" style={{ fontFamily: 'var(--font-display)' }}>
@@ -152,14 +159,19 @@ export const StepCarDates: React.FC = () => {
                   <p className="text-vel-muted text-xs mb-3">{c.registration} · {c.color}</p>
                   <div className="flex items-center justify-between">
                     <div>
+                      {hasOffer && (
+                        <p className="text-xs font-medium line-through text-vel-dim">
+                          {c.priceDay.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                        </p>
+                      )}
                       <p className="font-black text-lg" style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
-                        {c.priceDay.toLocaleString()}
+                        {(hasOffer ? offer!.newPrice : c.priceDay).toLocaleString()}
                         <span className="text-xs ml-1" style={{ color: 'rgba(200, 16, 46, 0.75)' }}>
                           {{ fr: 'DA/j', ar: 'د.ج/ي' }[lang]}
                         </span>
                       </p>
                       <p className="text-xs font-bold text-vel-muted">
-                        {formatMoney(carPricesEur(c).day, 'EUR')}{{ fr: ' / jour', ar: ' / يوم' }[lang]}
+                        {formatMoney(hasOffer && c.priceDay > 0 ? dayEur * (offer!.newPrice / c.priceDay) : dayEur, 'EUR')}{{ fr: ' / jour', ar: ' / يوم' }[lang]}
                       </p>
                       {/* Forfaits : le client voit dès la sélection qu'une semaine
                           ou un mois coûte moins cher que le cumul des journées. */}
@@ -176,7 +188,8 @@ export const StepCarDates: React.FC = () => {
                   </div>
                 </div>
               </motion.button>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -218,21 +231,24 @@ export const StepCarDates: React.FC = () => {
       icon: Sun,
       label: { fr: '1 jour', ar: 'يوم واحد' },
       tag: { fr: 'Tarif journalier', ar: 'السعر اليومي' },
-      price: priceForDays(1),
+      price: offerPriceForDays(1),
+      listPrice: priceForDays(1),
     },
     {
       n: DAYS_PER_WEEK,
       icon: CalendarRange,
       label: { fr: '1 semaine', ar: 'أسبوع واحد' },
       tag: { fr: 'Forfait semaine (7 jours)', ar: 'باقة الأسبوع (7 أيام)' },
-      price: priceForDays(DAYS_PER_WEEK),
+      price: offerPriceForDays(DAYS_PER_WEEK),
+      listPrice: priceForDays(DAYS_PER_WEEK),
     },
     {
       n: DAYS_PER_MONTH,
       icon: CalendarDays,
       label: { fr: '1 mois', ar: 'شهر واحد' },
       tag: { fr: 'Forfait mois (30 jours)', ar: 'باقة الشهر (30 يومًا)' },
-      price: priceForDays(DAYS_PER_MONTH),
+      price: offerPriceForDays(DAYS_PER_MONTH),
+      listPrice: priceForDays(DAYS_PER_MONTH),
     },
   ];
 
@@ -240,30 +256,29 @@ export const StepCarDates: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Bandeau voiture sélectionnée */}
-      <div className="rounded-2xl flex gap-4 p-5 items-center"
+      {/* Téléphone : photo + nom sur une ligne, bouton « autre voiture » dessous */}
+      <div className="rounded-2xl flex flex-wrap sm:flex-nowrap gap-3 sm:gap-4 p-4 sm:p-5 items-center"
         style={{ background: 'rgba(200, 16, 46, 0.05)', border: '1px solid rgba(200, 16, 46, 0.16)' }}>
         <div className="w-20 h-16 rounded-xl overflow-hidden flex-shrink-0" style={{ background: C.surface }}>
-          {car.images?.[0]
-            ? <img src={car.images[0]} alt={car.model} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-            : <div className="w-full h-full flex items-center justify-center text-2xl">🚗</div>
-          }
+          <CarImage src={car.images?.[0]} alt={`${car.brand} ${car.model}`} iconSize={22} loading="eager" />
         </div>
         <div className="flex-1 min-w-0">
-          <h2 className="font-black text-xl text-vel-ink truncate" style={{ fontFamily: 'var(--font-display)' }}>
+          <h2 className="font-black text-lg sm:text-xl text-vel-ink truncate" style={{ fontFamily: 'var(--font-display)' }}>
             {car.brand} <span style={{ color: C.accent }}>{car.model}</span>
           </h2>
-          <p className="text-vel-muted text-sm">
-            {car.registration} · {promo
+          <p className="text-vel-muted text-xs sm:text-sm truncate">{car.registration}</p>
+          <p className="text-sm whitespace-nowrap">
+            {promo
               ? <>
-                  <span className="line-through">{car.priceDay.toLocaleString()}</span>{' '}
+                  <span className="line-through text-vel-muted">{car.priceDay.toLocaleString()}</span>{' '}
                   <span className="font-bold" style={{ color: C.accent }}>{promo.newPrice.toLocaleString()} DA/j</span>
                 </>
-              : <>{car.priceDay.toLocaleString()} DA/j</>}
+              : <span className="font-bold" style={{ color: C.accent }}>{car.priceDay.toLocaleString()} DA/j</span>}
           </p>
         </div>
         <button
           onClick={() => selectCar(null)}
-          className="flex-shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-vel-slate transition-colors"
+          className="w-full sm:w-auto justify-center flex-shrink-0 flex items-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl text-xs font-bold text-vel-slate transition-colors"
           style={{ border: '1px solid rgba(255, 255, 255, 0.156)' }}
           onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = C.accent; (e.currentTarget as HTMLElement).style.borderColor = 'rgba(200, 16, 46, 0.25)'; }}
           onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = ''; (e.currentTarget as HTMLElement).style.borderColor = 'rgba(255, 255, 255, 0.156)'; }}
@@ -308,6 +323,11 @@ export const StepCarDates: React.FC = () => {
                     {o.label[lang]}
                   </span>
                 </div>
+                {o.listPrice > o.price && (
+                  <p className="text-xs font-medium line-through text-vel-dim mb-1">
+                    {o.listPrice.toLocaleString()} {{ fr: 'DA', ar: 'د.ج' }[lang]}
+                  </p>
+                )}
                 <p className="font-black text-2xl leading-none" style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
                   {o.price.toLocaleString()}
                   <span className="text-xs ml-1 font-bold">{{ fr: 'DA', ar: 'د.ج' }[lang]}</span>

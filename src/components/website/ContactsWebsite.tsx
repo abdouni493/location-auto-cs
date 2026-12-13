@@ -95,7 +95,7 @@ export const ContactsWebsite: React.FC<ContactsWebsiteProps> = ({
         </motion.div>
 
         {/* Two-column layout */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-10 mb-16">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-10 mb-10 sm:mb-16">
 
           {/* LEFT — Agency Info + Contact Methods */}
           <motion.div
@@ -103,7 +103,7 @@ export const ContactsWebsite: React.FC<ContactsWebsiteProps> = ({
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.7 }}
-            className="vel-glass rounded-2xl p-8 space-y-8"
+            className="vel-glass rounded-2xl p-5 sm:p-8 space-y-6 sm:space-y-8"
           >
             <div>
               <h2 className="font-black text-3xl text-vel-ink mb-2" style={{ fontFamily: 'var(--font-display)' }}>
@@ -187,7 +187,7 @@ export const ContactsWebsite: React.FC<ContactsWebsiteProps> = ({
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.7 }}
-            className="vel-glass rounded-2xl p-8 space-y-8"
+            className="vel-glass rounded-2xl p-5 sm:p-8 space-y-6 sm:space-y-8"
           >
             <div>
               <h3 className="font-black text-2xl text-vel-ink" style={{ fontFamily: 'var(--font-display)' }}>
@@ -196,7 +196,7 @@ export const ContactsWebsite: React.FC<ContactsWebsiteProps> = ({
               <div className="w-10 h-0.5 mt-2 mb-6" style={{ background: 'var(--color-vel-cta)' }} />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-3 gap-3 sm:gap-4">
               {socials.map((social, i) => (
                 <motion.a
                   key={i}
@@ -205,7 +205,7 @@ export const ContactsWebsite: React.FC<ContactsWebsiteProps> = ({
                   rel="noopener noreferrer"
                   whileHover={{ scale: 1.04, y: -4 }}
                   whileTap={{ scale: 0.96 }}
-                  className="vel-glass rounded-2xl p-6 flex flex-col items-center justify-center gap-3 transition-all duration-300"
+                  className="vel-glass rounded-2xl p-3 sm:p-6 flex flex-col items-center justify-center gap-2 sm:gap-3 transition-all duration-300 min-w-0"
                   onMouseEnter={e => {
                     (e.currentTarget as HTMLElement).style.boxShadow = `0 0 30px ${social.hoverColor}30`;
                     (e.currentTarget as HTMLElement).style.borderColor = `${social.hoverColor}40`;
@@ -224,7 +224,7 @@ export const ContactsWebsite: React.FC<ContactsWebsiteProps> = ({
                     }}>
                     {social.shortLabel}
                   </div>
-                  <p className="font-bold text-vel-slate text-sm" style={{ fontFamily: 'var(--font-display)' }}>
+                  <p className="font-bold text-vel-slate text-xs sm:text-sm truncate max-w-full" style={{ fontFamily: 'var(--font-display)' }}>
                     {social.label}
                   </p>
                 </motion.a>
@@ -245,7 +245,7 @@ export const ContactsWebsite: React.FC<ContactsWebsiteProps> = ({
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.7, delay: 0.2 }}
-          className="vel-glass rounded-2xl p-8 max-w-2xl mx-auto"
+          className="vel-glass rounded-2xl p-5 sm:p-8 max-w-2xl mx-auto"
         >
           <h3 className="font-black text-2xl text-vel-ink mb-2" style={{ fontFamily: 'var(--font-display)' }}>
             {{ fr: 'Envoyez-nous un message', ar: 'أرسل لنا رسالة' }[lang]}

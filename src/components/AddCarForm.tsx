@@ -74,7 +74,7 @@ const AddCarForm: React.FC<AddCarFormProps> = ({ onCarAdded, onClose, lang = 'fr
       const result = await addCar({
         ...formData,
         image: imageFile || undefined,
-        // `internal_ref` est omis : le trigger DB le génère (CS-001, CS-002…).
+        // `internal_ref` est omis : le trigger DB le génère (VH-001, VH-002…).
         owner: isConsignment
           ? {
               owner_name: ownerInfo.ownerName.trim(),
