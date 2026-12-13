@@ -471,6 +471,16 @@ export interface VehicleInspection {
   notes: string;
   signature?: string;
   createdAt: string;
+  /**
+   * Emplacements photo tels qu'enregistrés. `exteriorPhotos` les mélange (avant,
+   * arrière puis autres, vides retirés) : on ne peut pas en déduire lequel est
+   * lequel, d'où ces champs pour réécrire une inspection sans rien perdre.
+   */
+  exteriorFrontPhoto?: string | null;
+  exteriorRearPhoto?: string | null;
+  otherPhotos?: string[];
+  /** Agence où l'inspection a eu lieu. */
+  agencyId?: string;
 }
 
 export interface Payment {

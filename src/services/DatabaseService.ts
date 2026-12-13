@@ -186,7 +186,12 @@ export class DatabaseService {
    * N'utilise PAS car.status pour filtrer — seul le chevauchement de réservations compte.
    * Les voitures en maintenance sont exclues.
    */
-  static async getAvailableCars(departureDate?: string, returnDate?: string): Promise<Car[]> {
+  /**
+   * Véhicules libres sur la période. `excludeReservationId` ignore une
+   * réservation précise : celle qu'on modifie ne doit pas bloquer son propre
+   * véhicule (sinon il apparaît « indisponible » dès l'ouverture du formulaire).
+   */
+  static async getAvailableCars(departureDate?: string, returnDate?: string, excludeReservationId?: string): Promise<Car[]> {
     const allCars = await this.getCars();
 
     // Exclure les voitures en maintenance (seul statut saisi manuellement)
@@ -200,20 +205,21 @@ export class DatabaseService {
     // Récupère les réservations qui bloquent la disponibilité
     const { data: allReservations, error } = await supabase
       .from('reservations')
-      .select('car_id, departure_date, return_date')
+      .select('id, car_id, departure_date, return_date')
       .in('status', ['pending', 'confirmed', 'active']);
 
     if (error) {
       console.error('Error fetching reservations:', error);
       return nonMaintenance;
     }
+    const blocking = (allReservations || []).filter(r => !excludeReservationId || r.id !== excludeReservationId);
 
     const departureTime = new Date(departureDate).getTime();
     const returnTime    = new Date(returnDate).getTime();
 
     // Exclut les voitures dont une réservation chevauche la période demandée
     return nonMaintenance.filter(car => {
-      const carReservations = (allReservations || []).filter(r => r.car_id === car.id);
+      const carReservations = blocking.filter(r => r.car_id === car.id);
       return !carReservations.some(reservation => {
         const resStart = new Date(reservation.departure_date).getTime();
         const resEnd   = new Date(reservation.return_date).getTime();
@@ -222,7 +228,7 @@ export class DatabaseService {
     });
   }
 
-  static async getReservedCarsForPeriod(departureDate: string, returnDate: string): Promise<Array<{
+  static async getReservedCarsForPeriod(departureDate: string, returnDate: string, excludeReservationId?: string): Promise<Array<{
     id: string;
     carId: string;
     brand: string;
@@ -254,6 +260,7 @@ export class DatabaseService {
 
     // Filter reservations that overlap with the provided date range
     const overlappingReservations = (reservations || []).filter(res => {
+      if (excludeReservationId && res.id === excludeReservationId) return false;
       const resStart = new Date(res.departure_date).getTime();
       const resEnd = new Date(res.return_date).getTime();
       return departureTime < resEnd && returnTime > resStart;

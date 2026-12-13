@@ -261,6 +261,133 @@ export const WizardNav: React.FC<{
   </div>
 );
 
+/** Ce qui manque pour quitter une étape ; `null` quand elle est complète. */
+export const validateWizardStep = (step: number, formData: ReservationWizardData, lang: Language): string | null => {
+  const T: Tr = (fr, ar) => (lang === 'ar' ? ar : fr);
+  const s1 = formData.step1 || ({} as ReservationWizardData['step1']);
+  if (step === 1) {
+    if (!s1.departureDate || !s1.returnDate) {
+      return T('Renseignez la date de départ et la date de retour.', 'يرجى إدخال تاريخ المغادرة وتاريخ العودة.');
+    }
+    if (new Date(s1.returnDate) < new Date(s1.departureDate)) {
+      return T('La date de retour doit être postérieure ou égale à la date de départ.', 'يجب أن يكون تاريخ العودة بعد تاريخ المغادرة أو مساويًا له.');
+    }
+    if (!s1.departureAgencyId) {
+      return T("Choisissez l'agence de départ.", 'يرجى اختيار وكالة المغادرة.');
+    }
+  }
+  if (step === 2 && !formData.step2?.selectedCar) {
+    return T('Sélectionnez un véhicule disponible pour cette période.', 'يرجى اختيار مركبة متاحة لهذه الفترة.');
+  }
+  if (step === 4 && !formData.step4?.selectedClient) {
+    return T('Sélectionnez un client ou créez-en un nouveau.', 'يرجى اختيار عميل أو إنشاء عميل جديد.');
+  }
+  return null;
+};
+
+export interface WizardSummaryItem {
+  step: number;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  label: string;
+  value: string;
+  sub?: string;
+  ok: boolean;
+}
+
+/** Tuiles du récapitulatif : ce qui est déjà choisi à chaque étape. */
+export const wizardSummaryItems = (
+  formData: ReservationWizardData,
+  agencies: any[],
+  lang: Language,
+  mode: 'create' | 'edit' = 'create',
+): WizardSummaryItem[] => {
+  const T: Tr = (fr, ar) => (lang === 'ar' ? ar : fr);
+  const s1 = formData.step1 || ({} as ReservationWizardData['step1']);
+  const days = rentalDays(s1.departureDate, s1.returnDate);
+  const car = formData.step2?.selectedCar;
+  const client = formData.step4?.selectedClient;
+  const departureAgencyName = agencyById(agencies, s1.departureAgencyId)?.name || s1.departureLocation;
+  const items = formData.step3?.departureInspection?.inspectionItems || [];
+  const checked = items.filter((i: any) => i?.checked).length;
+  return [
+    {
+      step: 1, icon: CalendarDays, label: T('Période', 'الفترة'),
+      value: days > 0 ? `${days} ${T(days > 1 ? 'jours' : 'jour', 'يوم')}` : T('À définir', 'غير محدد'),
+      sub: s1.departureDate ? `${fmtDay(s1.departureDate)}${s1.returnDate ? ` → ${fmtDay(s1.returnDate)}` : ''}` : departureAgencyName,
+      ok: !validateWizardStep(1, formData, lang),
+    },
+    {
+      step: 2, icon: CarFront, label: T('Véhicule', 'المركبة'),
+      value: car ? `${car.brand} ${car.model}` : T('À choisir', 'غير محدد'),
+      sub: car?.registration, ok: !!car,
+    },
+    {
+      step: 3, icon: ClipboardCheck, label: T('Inspection', 'الفحص'),
+      value: checked > 0 ? `${checked}/${items.length} ${T('points', 'نقاط')}` : T('Non faite', 'لم يتم'),
+      sub: mode === 'edit'
+        ? (checked > 0 ? T('Check-list remplie', 'قائمة الفحص مملوءة') : T('Aucun point coché', 'لا عنصر محدد'))
+        : (checked > 0 ? T('Sera confirmée', 'سيتم التأكيد') : T('Restera en attente', 'سيبقى قيد الانتظار')),
+      ok: checked > 0,
+    },
+    {
+      step: 4, icon: User, label: T('Client', 'العميل'),
+      value: client ? `${client.firstName} ${client.lastName}` : T('À choisir', 'غير محدد'),
+      sub: client?.phone, ok: !!client,
+    },
+  ];
+};
+
+/** Récapitulatif vivant : chaque tuile ramène à son étape. */
+export const WizardSummary: React.FC<{
+  items: WizardSummaryItem[];
+  current: number;
+  onSelect: (step: number) => void;
+}> = ({ items, current, onSelect }) => (
+  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+    {items.map(item => (
+      <button
+        key={item.step}
+        type="button"
+        onClick={() => onSelect(item.step)}
+        className={`ds-well p-3 text-start flex items-start gap-2.5 min-w-0 transition-shadow hover:ring-1 hover:ring-saas-primary-via/30 ${
+          item.step === current ? 'ring-1 ring-saas-primary-via/60' : ''
+        }`}
+      >
+        <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+          item.ok ? 'bg-emerald-500/15 text-emerald-400' : 'bg-saas-surface text-saas-text-muted'
+        }`}>
+          {item.ok ? <Check size={14} strokeWidth={3} /> : <item.icon size={14} />}
+        </span>
+        <span className="min-w-0">
+          <span className="block text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{item.label}</span>
+          <span className={`block truncate text-[13px] font-bold ${item.ok ? 'text-saas-text-main' : 'text-saas-text-muted'}`}>{item.value}</span>
+          {item.sub && <span className="block truncate text-[11px] text-saas-text-muted">{item.sub}</span>}
+        </span>
+      </button>
+    ))}
+  </div>
+);
+
+/** Confirmation flottante affichée juste avant de rendre la main à la liste. */
+export const WizardToast: React.FC<{ message: string | null }> = ({ message }) => (
+  <AnimatePresence>
+    {message && (
+      <motion.div
+        initial={{ opacity: 0, y: -20 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -20 }}
+        role="status"
+        className="fixed top-5 inset-x-0 z-[100] flex justify-center px-4 pointer-events-none"
+      >
+        <div className="ds-notice ds-notice-success shadow-2xl !w-auto max-w-lg">
+          <CheckCircle2 size={18} className="shrink-0" />
+          <span className="font-bold">{message}</span>
+        </div>
+      </motion.div>
+    )}
+  </AnimatePresence>
+);
+
 /* ══════════════════════════════════════════════════════════════════════════
    ASSISTANT DE CRÉATION
    ══════════════════════════════════════════════════════════════════════════ */
@@ -395,27 +522,7 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
   const stepDef = RESERVATION_STEPS.find(s => s.id === currentStep) || RESERVATION_STEPS[0];
 
   /** Ce qui manque pour quitter une étape ; `null` quand elle est complète. */
-  const validateStep = (step: number): string | null => {
-    const s1 = formData.step1 || ({} as ReservationWizardData['step1']);
-    if (step === 1) {
-      if (!s1.departureDate || !s1.returnDate) {
-        return T('Renseignez la date de départ et la date de retour.', 'يرجى إدخال تاريخ المغادرة وتاريخ العودة.');
-      }
-      if (new Date(s1.returnDate) < new Date(s1.departureDate)) {
-        return T('La date de retour doit être postérieure ou égale à la date de départ.', 'يجب أن يكون تاريخ العودة بعد تاريخ المغادرة أو مساويًا له.');
-      }
-      if (!s1.departureAgencyId) {
-        return T("Choisissez l'agence de départ.", 'يرجى اختيار وكالة المغادرة.');
-      }
-    }
-    if (step === 2 && !formData.step2?.selectedCar) {
-      return T('Sélectionnez un véhicule disponible pour cette période.', 'يرجى اختيار مركبة متاحة لهذه الفترة.');
-    }
-    if (step === 4 && !formData.step4?.selectedClient) {
-      return T('Sélectionnez un client ou créez-en un nouveau.', 'يرجى اختيار عميل أو إنشاء عميل جديد.');
-    }
-    return null;
-  };
+  const validateStep = (step: number): string | null => validateWizardStep(step, formData, lang);
 
   const scrollToTop = () => {
     requestAnimationFrame(() => rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -668,9 +775,12 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
             await DatabaseService.upsertInspectionResponses(responses);
           }
 
-          // Le compteur relevé au départ devient le kilométrage du véhicule.
-          if (carId && inspection.mileage && inspection.mileage > 0) {
-            await DatabaseService.updateCar(carId, { mileage: inspection.mileage });
+          // Le compteur relevé au départ devient le kilométrage du véhicule — sans
+          // jamais le faire reculer (une faute de frappe ou une inspection saisie
+          // à l'avance ne doit pas effacer les kilomètres déjà enregistrés).
+          const knownMileage = Number((formData.step2?.selectedCar || (formData as any).car)?.mileage) || 0;
+          if (carId && Number(inspection.mileage) > knownMileage) {
+            await DatabaseService.updateCar(carId, { mileage: Number(inspection.mileage) });
           }
         } catch (err: any) {
           console.error('Error saving inspection:', err);
@@ -709,58 +819,16 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
   /* ── Rendu ──────────────────────────────────────────────────────────────── */
 
   const s1 = formData.step1 || ({} as ReservationWizardData['step1']);
-  const days = rentalDays(s1.departureDate, s1.returnDate);
   const car = formData.step2?.selectedCar || (formData as any).car;
   const client = formData.step4?.selectedClient || (formData as any).client;
-  const departureAgencyName = agencyById(agencies, s1.departureAgencyId)?.name || s1.departureLocation;
   const checked = (formData.step3?.departureInspection?.inspectionItems || []).filter((i: any) => i?.checked).length;
   const totalChecks = (formData.step3?.departureInspection?.inspectionItems || []).length;
   const isLastStep = currentStep === totalSteps;
 
-  const summary: { step: number; icon: typeof User; label: string; value: string; sub?: string; ok: boolean }[] = [
-    {
-      step: 1, icon: CalendarDays, label: T('Période', 'الفترة'),
-      value: days > 0 ? `${days} ${T(days > 1 ? 'jours' : 'jour', 'يوم')}` : T('À définir', 'غير محدد'),
-      sub: s1.departureDate ? `${fmtDay(s1.departureDate)}${s1.returnDate ? ` → ${fmtDay(s1.returnDate)}` : ''}` : departureAgencyName,
-      ok: !validateStep(1),
-    },
-    {
-      step: 2, icon: CarFront, label: T('Véhicule', 'المركبة'),
-      value: car ? `${car.brand} ${car.model}` : T('À choisir', 'غير محدد'),
-      sub: car?.registration, ok: !!car,
-    },
-    {
-      step: 3, icon: ClipboardCheck, label: T('Inspection', 'الفحص'),
-      value: checked > 0 ? `${checked}/${totalChecks} ${T('points', 'نقاط')}` : T('Non faite', 'لم يتم'),
-      sub: checked > 0 ? T('Sera confirmée', 'سيتم التأكيد') : T('Restera en attente', 'سيبقى قيد الانتظار'),
-      ok: checked > 0,
-    },
-    {
-      step: 4, icon: User, label: T('Client', 'العميل'),
-      value: client ? `${client.firstName} ${client.lastName}` : T('À choisir', 'غير محدد'),
-      sub: client?.phone, ok: !!client,
-    },
-  ];
-
   return (
     <div ref={rootRef} className="space-y-5 scroll-mt-24">
       {/* Confirmation — affichée juste avant le retour au planificateur */}
-      <AnimatePresence>
-        {successMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            role="status"
-            className="fixed top-5 inset-x-0 z-[100] flex justify-center px-4 pointer-events-none"
-          >
-            <div className="ds-notice ds-notice-success shadow-2xl !w-auto max-w-lg">
-              <CheckCircle2 size={18} className="shrink-0" />
-              <span className="font-bold">{successMessage}</span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <WizardToast message={successMessage} />
 
       <WizardHeader
         lang={lang}
@@ -784,29 +852,7 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
           <WizardStepper lang={lang} steps={RESERVATION_STEPS} current={currentStep} onSelect={goToStep} />
 
           {/* Récapitulatif vivant : ce qui est déjà choisi, cliquable pour y revenir. */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {summary.map(item => (
-              <button
-                key={item.step}
-                type="button"
-                onClick={() => goToStep(item.step)}
-                className={`ds-well p-3 text-start flex items-start gap-2.5 min-w-0 transition-shadow hover:ring-1 hover:ring-saas-primary-via/30 ${
-                  item.step === currentStep ? 'ring-1 ring-saas-primary-via/60' : ''
-                }`}
-              >
-                <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                  item.ok ? 'bg-emerald-500/15 text-emerald-400' : 'bg-saas-surface text-saas-text-muted'
-                }`}>
-                  {item.ok ? <Check size={14} strokeWidth={3} /> : <item.icon size={14} />}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{item.label}</span>
-                  <span className={`block truncate text-[13px] font-bold ${item.ok ? 'text-saas-text-main' : 'text-saas-text-muted'}`}>{item.value}</span>
-                  {item.sub && <span className="block truncate text-[11px] text-saas-text-muted">{item.sub}</span>}
-                </span>
-              </button>
-            ))}
-          </div>
+          <WizardSummary items={wizardSummaryItems(formData, agencies, lang)} current={currentStep} onSelect={goToStep} />
         </>
       )}
 
@@ -829,17 +875,7 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
           {currentStep === 2 && <Step2VehicleSelection lang={lang} formData={formData} setFormData={setFormData} />}
           {currentStep === 3 && <Step3DepartureInspection lang={lang} formData={formData} setFormData={setFormData} agencies={agencies} />}
           {currentStep === 4 && <Step4ClientSelection lang={lang} formData={formData} setFormData={setFormData} />}
-          {currentStep === 5 && (
-            <div className="space-y-5">
-              <StepHeader
-                icon={Sparkles}
-                title={T('Options de la location', 'خيارات الكراء')}
-                subtitle={T('Protection, services et chauffeur : tout est facultatif.', 'الحماية والخدمات والسائق: كلها اختيارية.')}
-              />
-              <Step5ProtectionAssurance lang={lang} formData={formData} setFormData={setFormData} />
-              <Step5AdditionalServices lang={lang} formData={formData} setFormData={setFormData} showHeader={false} />
-            </div>
-          )}
+          {currentStep === 5 && <Step5Options lang={lang} formData={formData} setFormData={setFormData} />}
           {currentStep === 6 && <Step6FinalPricing lang={lang} formData={formData} setFormData={setFormData} inspectionMode={inspectionMode} initialData={initialData} agencies={agencies} />}
         </motion.div>
       </AnimatePresence>
@@ -1107,6 +1143,8 @@ export const Step2VehicleSelection: React.FC<{
   const returnDate = formData.step1?.returnDate;
   const hasDates = !!departureDate && !!returnDate;
   const selectedId = formData.step2?.selectedCar?.id;
+  // Réservation en cours de modification : elle ne bloque pas son propre véhicule.
+  const editedReservationId: string | undefined = (formData as any).id || undefined;
 
   // Recharge à chaque changement de période (les deux dates sont des dépendances).
   useEffect(() => {
@@ -1121,8 +1159,8 @@ export const Step2VehicleSelection: React.FC<{
         setIsLoadingCars(true);
         setLoadError(null);
         const [avail, reserved] = await Promise.all([
-          DatabaseService.getAvailableCars(departureDate, returnDate),
-          DatabaseService.getReservedCarsForPeriod(departureDate!, returnDate!),
+          DatabaseService.getAvailableCars(departureDate, returnDate, editedReservationId),
+          DatabaseService.getReservedCarsForPeriod(departureDate!, returnDate!, editedReservationId),
         ]);
         if (cancelled) return;
         setAvailableCars(avail || []);
@@ -1374,8 +1412,11 @@ const resolveStorageUrl = (u?: string) => {
 const photosFromInspection = (inspection: any): InspectionPhoto[] => {
   if (!inspection) return [];
   const out: InspectionPhoto[] = [];
-  const front = inspection.exteriorFrontPhoto ?? inspection.exteriorPhotos?.[0];
-  const rear = inspection.exteriorRearPhoto ?? inspection.exteriorPhotos?.[1];
+  // Emplacements connus (inspection enregistrée ou déjà saisie) : ils font foi,
+  // même vides. Sinon (ancien format), `exteriorPhotos` = [avant, arrière].
+  const hasSlots = inspection.exteriorFrontPhoto !== undefined || inspection.exteriorRearPhoto !== undefined;
+  const front = hasSlots ? inspection.exteriorFrontPhoto : inspection.exteriorPhotos?.[0];
+  const rear = hasSlots ? inspection.exteriorRearPhoto : inspection.exteriorPhotos?.[1];
   if (front) out.push({ url: front, type: 'exterior_front' });
   if (rear) out.push({ url: rear, type: 'exterior_rear' });
   (inspection.interiorPhotos || []).slice(0, 1).forEach((url: string) => url && out.push({ url, type: 'interior' }));
@@ -2704,6 +2745,26 @@ const OptionIcon: React.FC<{ icon: React.ComponentType<{ size?: number; classNam
   </span>
 );
 
+/** Étape 5 complète : protection puis services et chauffeur (création et modification). */
+export const Step5Options: React.FC<{
+  lang: Language;
+  formData: ReservationWizardData;
+  setFormData: React.Dispatch<React.SetStateAction<ReservationWizardData>>;
+}> = ({ lang, formData, setFormData }) => {
+  const T = useT(lang);
+  return (
+    <div className="space-y-5">
+      <StepHeader
+        icon={Sparkles}
+        title={T('Options de la location', 'خيارات الكراء')}
+        subtitle={T('Protection, services et chauffeur : tout est facultatif.', 'الحماية والخدمات والسائق: كلها اختيارية.')}
+      />
+      <Step5ProtectionAssurance lang={lang} formData={formData} setFormData={setFormData} />
+      <Step5AdditionalServices lang={lang} formData={formData} setFormData={setFormData} showHeader={false} />
+    </div>
+  );
+};
+
 export const Step6FinalPricing: React.FC<{
   lang: Language;
   formData: ReservationWizardData;
@@ -2737,9 +2798,11 @@ export const Step6FinalPricing: React.FC<{
   const [euroAmount, setEuroAmount] = useState<number | ''>('');
   // Peut être vidé pendant la saisie, d'où le '' — renormalisé à l'enregistrement.
   // Ce taux sert à la fois à la caution et à la conversion du total.
-  const [euroRate, setEuroRate] = useState<number | ''>(DEFAULT_EUR_RATE);
+  const [euroRate, setEuroRate] = useState<number | ''>(() => Number((formData.step6 as any)?.euroRate) || DEFAULT_EUR_RATE);
   // Tant que l'agence n'a pas fixé son taux, on suit celui déduit du véhicule.
-  const [rateTouched, setRateTouched] = useState(false);
+  // Initialisé dès le premier rendu : sinon l'effet de suggestion, exécuté dans
+  // la même passe que la reprise des valeurs, écrasait le taux enregistré.
+  const [rateTouched, setRateTouched] = useState(() => !!(formData.step6 as any)?.euroRate);
 
   // « Livraison à l'aéroport d'Alger » (`step6.deliveryFee`, en DA) : proposée
   // pour toute durée ; seul le payeur change avec la durée (cf. utils/deliveryFee).
@@ -2779,6 +2842,7 @@ export const Step6FinalPricing: React.FC<{
   const [assurancePercentage, setAssurancePercentage] = useState<number | ''>('');
 
   const hasInitialized = useRef(false);
+  const [checkSavedTotal, setCheckSavedTotal] = useState(false);
   const tvaRates = [0, 9, 19, 21];
 
   // Reprise des valeurs déjà saisies (retour sur l'étape) ou enregistrées (modification).
@@ -2816,6 +2880,9 @@ export const Step6FinalPricing: React.FC<{
 
     setAssuranceEnabled(!!s6.assuranceEnabled);
     setAssurancePercentage(s6.assurancePercentage || '');
+    // Réservation existante : son total n'est « forcé » que s'il diffère du calcul
+    // (vérifié au rendu suivant, une fois toutes les valeurs reprises).
+    if ((formData as any).id && s6.isManualTotal) setCheckSavedTotal(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [(formData as any).id]);
 
@@ -2908,6 +2975,12 @@ export const Step6FinalPricing: React.FC<{
     0,
     roundIn(subtotal + tvaAmount + clientDeliveryFee + clientAgencyDeliveryAmount, paymentCurrency),
   );
+  useEffect(() => {
+    if (!checkSavedTotal) return;
+    setCheckSavedTotal(false);
+    const tolerance = paymentCurrency === 'EUR' ? 0.01 : 1;
+    if (manualTotal !== '' && Math.abs(Number(manualTotal) - computedPrice) < tolerance) setManualTotal('');
+  }, [checkSavedTotal, manualTotal, computedPrice, paymentCurrency]);
   const isManualTotal = manualTotal !== '';
   /** Total retenu, dans la devise de règlement. */
   const totalPrice = isManualTotal ? Math.max(0, Number(manualTotal)) : computedPrice;
@@ -2917,9 +2990,19 @@ export const Step6FinalPricing: React.FC<{
   const deposit = editedDeposit !== '' ? Number(editedDeposit) : (Number(selectedCar?.deposit) || 0);
 
   // ── Acompte / reste à payer, dans la devise de règlement ────────────────────
-  const advancePayment = advanceInput === '' ? totalPrice : Math.min(totalPrice, Math.max(0, Number(advanceInput)));
+  // Réservation existante : l'encaissé vient des paiements enregistrés (gérés
+  // depuis la fiche, onglet Paiements). Le ressaisir ici ferait diverger
+  // `advance_payment` de la somme des paiements.
+  const existingReservation = !!(formData as any).id;
+  const recordedPayments: any[] = (formData as any).payments || [];
+  const paidSoFarDzd = recordedPayments.length > 0
+    ? recordedPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    : Number((formData as any).advancePayment) || 0;
+  const advancePayment = existingReservation
+    ? fromDzd(paidSoFarDzd, paymentCurrency, rate)
+    : advanceInput === '' ? totalPrice : Math.min(totalPrice, Math.max(0, Number(advanceInput)));
   const remainingPayment = Math.max(0, roundIn(totalPrice - advancePayment, paymentCurrency));
-  const advancePaymentDzd = toDzd(advancePayment, paymentCurrency, rate);
+  const advancePaymentDzd = existingReservation ? paidSoFarDzd : toDzd(advancePayment, paymentCurrency, rate);
   const remainingPaymentDzd = Math.max(0, totalPriceDzd - advancePaymentDzd);
 
   // Assurance Serenity : conservée pour les réservations déjà enregistrées.
@@ -2988,19 +3071,21 @@ export const Step6FinalPricing: React.FC<{
 
   // ── Disponibilité sur la période (la durée est modifiable ici) ──────────────
   const s1: any = formData.step1 || {};
-  const isNewReservation = !inspectionMode && !(formData as any).id;
+  // Création ou modification : la réservation modifiée ne compte pas contre elle-même.
+  const checkConflicts = !inspectionMode;
+  const editedReservationId: string | undefined = (formData as any).id || undefined;
   const [periodConflict, setPeriodConflict] = useState(false);
   useEffect(() => {
-    if (!isNewReservation || !selectedCar?.id || !s1.departureDate || !s1.returnDate) {
+    if (!checkConflicts || !selectedCar?.id || !s1.departureDate || !s1.returnDate) {
       setPeriodConflict(false);
       return;
     }
     let cancelled = false;
-    DatabaseService.getAvailableCars(s1.departureDate, s1.returnDate)
+    DatabaseService.getAvailableCars(s1.departureDate, s1.returnDate, editedReservationId)
       .then(cars => { if (!cancelled) setPeriodConflict(!(cars || []).some((c: Car) => c.id === selectedCar.id)); })
       .catch(() => { if (!cancelled) setPeriodConflict(false); });
     return () => { cancelled = true; };
-  }, [isNewReservation, selectedCar?.id, s1.departureDate, s1.returnDate]);
+  }, [checkConflicts, editedReservationId, selectedCar?.id, s1.departureDate, s1.returnDate]);
 
   /** Change la durée : la date de retour est recalculée depuis le départ. */
   const setDuration = (weeksValue: number, daysValue: number) => {
@@ -3440,9 +3525,9 @@ export const Step6FinalPricing: React.FC<{
                 {cautionCurrency === 'DZD' ? (
                   <Field
                     label={T('Montant de la caution (DA)', 'مبلغ الضمان (دج)')}
-                    hint={selectedCar ? T(
-                      `Caution du véhicule : ${formatMoney(Number(selectedCar.deposit) || 0, 'DZD')}`,
-                      `ضمان المركبة: ${formatMoney(Number(selectedCar.deposit) || 0, 'DZD')}`,
+                    hint={Number(selectedCar?.deposit) > 0 ? T(
+                      `Caution du véhicule : ${formatMoney(Number(selectedCar.deposit), 'DZD')}`,
+                      `ضمان المركبة: ${formatMoney(Number(selectedCar.deposit), 'DZD')}`,
                     ) : undefined}
                     className="sm:max-w-xs"
                   >
@@ -3513,7 +3598,7 @@ export const Step6FinalPricing: React.FC<{
             <div className="p-4 sm:p-5 space-y-5">
               <div>
                 <div className="mb-2 flex justify-between text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">
-                  <span>{T('Payé à la réservation', 'مدفوع عند الحجز')}</span>
+                  <span>{existingReservation ? T('Déjà encaissé', 'المحصّل') : T('Payé à la réservation', 'مدفوع عند الحجز')}</span>
                   <span>{T('Reste à payer', 'المتبقي')}</span>
                 </div>
                 <div className="h-2.5 w-full overflow-hidden rounded-full bg-saas-bg">
@@ -3530,6 +3615,16 @@ export const Step6FinalPricing: React.FC<{
                 </div>
               </div>
 
+              {existingReservation ? (
+                // Les montants figurent déjà au-dessus : on rappelle seulement où les gérer.
+                <p className="flex items-start gap-1.5 text-[12px] text-saas-text-muted">
+                  <Info size={13} className="mt-0.5 shrink-0" />
+                  {T(
+                    'Les encaissements se gèrent depuis la fiche de la réservation (onglet Paiements) ; le reste à payer suit le nouveau total.',
+                    'تُدار الدفعات من بطاقة الحجز (تبويب الدفعات)؛ والمتبقي يتبع المجموع الجديد.',
+                  )}
+                </p>
+              ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field
                   label={T('Acompte encaissé maintenant', 'الدفعة المحصلة الآن')}
@@ -3560,8 +3655,9 @@ export const Step6FinalPricing: React.FC<{
                   <p className="text-[11px] text-saas-text-muted">{T('Total − acompte, calculé automatiquement.', 'المجموع − الدفعة، محسوب تلقائيًا.')}</p>
                 </div>
               </div>
+              )}
 
-              {advanceInput !== '' && (
+              {!existingReservation && advanceInput !== '' && (
                 <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => setAdvanceInput('')}>
                   {T('Le client règle la totalité', 'العميل يدفع المبلغ كاملًا')}
                 </Button>

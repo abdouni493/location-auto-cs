@@ -63,6 +63,18 @@ const deletedClientPlaceholder = (clientId?: string | null): any => ({
   isDeleted: true,
 });
 
+/**
+ * Emplacements photo et agence d'une inspection enregistrée. `exteriorPhotos`
+ * reste la liste d'affichage ; ces champs permettent au formulaire de
+ * modification de réécrire l'inspection sans décaler ni perdre de photo.
+ */
+const inspectionPhotoSlots = (row: any) => ({
+  exteriorFrontPhoto: row?.exterior_front_photo || null,
+  exteriorRearPhoto: row?.exterior_rear_photo || null,
+  otherPhotos: ((row?.other_photos || []) as string[]).filter(Boolean),
+  agencyId: row?.agency_id || undefined,
+});
+
 // Mappe un forfait d'assurance de protection embarqué (avec ses items + statut).
 function mapProtectionAssurance(pa: any): ProtectionAssurance | undefined {
   if (!pa) return undefined;
@@ -544,7 +556,8 @@ export class ReservationsService {
           })),
           notes: latest.notes,
           createdAt: latest.created_at,
-          signature: latest.client_signature
+          signature: latest.client_signature,
+          ...inspectionPhotoSlots(latest),
         };
       })(),
       returnInspection: (() => {
@@ -575,7 +588,8 @@ export class ReservationsService {
           })),
           notes: latest.notes,
           createdAt: latest.created_at,
-          signature: latest.client_signature
+          signature: latest.client_signature,
+          ...inspectionPhotoSlots(latest),
         };
       })(),
       additionalServices: res.reservation_services || [],
@@ -771,7 +785,8 @@ export class ReservationsService {
           })),
           notes: latest.notes,
           createdAt: latest.created_at,
-          signature: latest.client_signature
+          signature: latest.client_signature,
+          ...inspectionPhotoSlots(latest),
         };
       })(),
       returnInspection: (() => {
@@ -803,7 +818,8 @@ export class ReservationsService {
           })),
           notes: latest.notes,
           createdAt: latest.created_at,
-          signature: latest.client_signature
+          signature: latest.client_signature,
+          ...inspectionPhotoSlots(latest),
         };
       })(),
       createdBy: data.created_by,
@@ -819,6 +835,9 @@ export class ReservationsService {
     returnDate: string;
     departureTime: string;
     returnTime: string;
+    /** Agences de départ / retour (le formulaire de modification les rend modifiables). */
+    departureAgencyId: string;
+    returnAgencyId: string;
     totalDays: number;
     status: string;
     discountAmount: number;
@@ -864,6 +883,8 @@ export class ReservationsService {
     if (updates.returnDate !== undefined) updateData.return_date = updates.returnDate;
     if (updates.departureTime !== undefined) updateData.departure_time = updates.departureTime;
     if (updates.returnTime !== undefined) updateData.return_time = updates.returnTime;
+    if (updates.departureAgencyId) updateData.departure_agency_id = updates.departureAgencyId;
+    if (updates.returnAgencyId) updateData.return_agency_id = updates.returnAgencyId;
     if (updates.totalDays !== undefined) updateData.total_days = updates.totalDays;
     
     // Status & Financial fields
