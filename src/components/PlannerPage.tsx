@@ -9,7 +9,7 @@ import {
   List, X, Zap, Gauge, Heart, Phone,
   Handshake, ScrollText, FileSpreadsheet, ReceiptText, SearchCheck,
   Truck, Building2, UserPlus, UserCheck, ArrowRight, ArrowLeft,
-  Wallet, Flag, Bell, Globe, CircleCheck, RefreshCw, LayoutGrid,
+  Wallet, Flag, Bell, Globe, CircleCheck, RefreshCw, LayoutGrid, Mail, Banknote, Landmark,
 } from 'lucide-react';
 import { ReservationDetailsView } from './ReservationDetailsView';
 import { CreateReservationForm } from './CreateReservationForm';
@@ -30,7 +30,7 @@ import { generateContractHTML as buildContractHTML } from './ContractHTMLGenerat
 import { getReservationDeliveryLines, deliveryLegLabel, isAgencyDeliveryService } from '../utils/agencyDelivery';
 import { printHTMLDocument } from '../utils/printDocument';
 import {
-  Modal, Button, ActionIcon, Section, Field, Input, Checkbox, Reveal,
+  Modal, Button, ActionIcon, ActionBar, ConfirmDialog, Section, Field, Input, Checkbox, Reveal,
   SearchField, SegmentedTabs, Badge, PageHeader, Toolbar, Select,
   springSoft, springSnappy, easeEnter,
 } from './ui';
@@ -71,19 +71,26 @@ const isTerminatedStatus = (status: string) => status === 'completed' || status 
  * Les remplissages 400→900 sont laissés intacts par theme-carbon.css : ces
  * pastilles pleines restent donc vives sur le noir, sans retouche.
  */
-const RESERVATION_STATUS_STYLE: Record<string, { accent: string; pill: string; label: string }> = {
-  confirmed:  { accent: 'bg-green-500',  pill: 'bg-green-500/90 text-white',  label: '✅ Confirmé' },
-  accepted:   { accent: 'bg-teal-500',   pill: 'bg-teal-500/90 text-white',   label: '✅ Accepté' },
-  active:     { accent: 'bg-blue-500',   pill: 'bg-blue-500/90 text-white',   label: '🔄 Actif' },
-  completed:  { accent: 'bg-purple-500', pill: 'bg-purple-500/90 text-white', label: '🏁 Terminé' },
-  terminated: { accent: 'bg-red-500',    pill: 'bg-red-500/90 text-white',    label: '🛑 Terminée' },
+type StatusStyle = { tone: string; label: { fr: string; ar: string }; icon: React.ComponentType<{ size?: number; className?: string }> };
+const RESERVATION_STATUS_STYLE: Record<string, StatusStyle> = {
+  confirmed:  { tone: 'tone-success', label: { fr: 'Confirmée',  ar: 'مؤكدة' },   icon: CircleCheck },
+  accepted:   { tone: 'tone-success', label: { fr: 'Acceptée',   ar: 'مقبولة' },  icon: CircleCheck },
+  active:     { tone: 'tone-info',    label: { fr: 'En cours',   ar: 'جارية' },   icon: Zap },
+  completed:  { tone: 'tone-violet',  label: { fr: 'Terminée',   ar: 'منتهية' },  icon: Flag },
+  terminated: { tone: 'tone-danger',  label: { fr: 'Terminée',   ar: 'منتهية' },  icon: Flag },
 };
 
 /** 'pending' et tout statut inconnu retombent ici. */
-const PENDING_STATUS_STYLE = {
-  accent: 'bg-amber-400',
-  pill: 'bg-amber-400/95 text-amber-950',
-  label: '⏳ En attente',
+const PENDING_STATUS_STYLE: StatusStyle = {
+  tone: 'tone-warning', label: { fr: 'En attente', ar: 'في الانتظار' }, icon: Clock,
+};
+
+/** « 2026-12-13 » → « 13 déc. 2026 » (ou en arabe). */
+const fmtCardDate = (d: string | undefined, lang: Language) => {
+  if (!d) return '—';
+  const dt = new Date(d.length <= 10 ? `${d}T12:00:00` : d);
+  if (isNaN(dt.getTime())) return d;
+  return dt.toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'ar-DZ', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
 /**
@@ -1055,329 +1062,172 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
             : (Number(reservation.advancePayment) || 0);
           const remainingAmount = Math.max(0, displayTotalPrice - paidAmount);
           const statusStyle = RESERVATION_STATUS_STYLE[reservation.status] ?? PENDING_STATUS_STYLE;
+          const StatusIcon = statusStyle.icon;
+          const paidPct = Math.min(100, Math.round((paidAmount / (displayTotalPrice || 1)) * 100));
+          const isSettled = remainingAmount === 0;
+          const client = reservation.client;
+          const initials = `${client.firstName?.[0] ?? ''}${client.lastName?.[0] ?? ''}`.toUpperCase() || '?';
+          const DA = lang === 'fr' ? 'DA' : 'د.ج';
+
+          // L'étape suivante du dossier : UNE action mise en avant, selon le statut.
+          type NextAction = { label: string; icon: React.ComponentType<{ size?: number; className?: string }>; variant: 'primary' | 'success' | 'warning' | 'outline'; onClick: () => void };
+          let next: NextAction | null = null;
+          if ((reservation.status === 'pending' || reservation.status === 'accepted') && can('planner', 'activate')) {
+            next = {
+              label: lang === 'fr' ? 'Inspection' : 'الفحص', icon: SearchCheck, variant: 'warning',
+              onClick: () => { setSelectedReservation({ ...reservation }); setShowInspectionMode(true); setCurrentView('create'); },
+            };
+          } else if (reservation.status === 'confirmed' && can('planner', 'activate')) {
+            next = { label: lang === 'fr' ? 'Activer' : 'تفعيل', icon: Zap, variant: 'success', onClick: () => handleActivate(reservation) };
+          } else if (reservation.status === 'active' && can('planner', 'complete')) {
+            next = { label: lang === 'fr' ? 'Terminer' : 'إنهاء', icon: Flag, variant: 'primary', onClick: () => handleComplete(reservation) };
+          } else if (isTerminatedStatus(reservation.status) && can('planner', 'activate')) {
+            next = { label: lang === 'fr' ? 'Réactiver' : 'إعادة تفعيل', icon: RefreshCw, variant: 'outline', onClick: () => handleActivate(reservation) };
+          }
+          const canCollect = !isSettled && can('planner', 'payments');
 
           return (
-          <motion.div
+          <motion.article
             key={reservation.id}
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            className="group res-card"
+            transition={springSoft}
+            className={`group res-card ${statusStyle.tone}`}
           >
-            {/* Car Image */}
-            <div className="relative h-44 overflow-hidden rounded-t-2xl">
+            {/* ── Photo : véhicule, statut, origine ── */}
+            <div className="relative h-40 overflow-hidden rounded-t-2xl">
               <CarPicture
                 src={reservation.car.images?.[0]}
                 alt={`${reservation.car.brand} ${reservation.car.model}`}
                 className="w-full h-full group-hover:scale-105 transition-transform duration-700"
                 iconSize={44}
               />
-              {/* Dégradé pour la lisibilité du texte superposé. Il descend jusqu'au
-                  noir : en carbone la photo doit fondre dans la carte, pas s'arrêter
-                  net sur une arête claire. */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/5" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-black/10" />
+              <span className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: 'var(--ds-tone)' }} />
 
-              {/* Liseré de statut, en haut de la carte */}
-              <span className={`absolute inset-x-0 top-0 h-1 ${statusStyle.accent}`} />
-
-              {/* Badge de statut */}
-              <span className={`absolute top-3 left-3 px-3 py-1 rounded-full text-[11px] font-black shadow-lg backdrop-blur-md border border-white/25 ${statusStyle.pill}`}>
-                {statusStyle.label}
-              </span>
-
-              {/* Avatar client */}
-              <div className="absolute top-3 right-3 w-14 h-14 rounded-2xl border-2 border-white/70 group-hover:border-saas-primary-via overflow-hidden shadow-lg bg-black/40 backdrop-blur-md flex items-center justify-center transition-colors">
-                {reservation.client.profilePhoto ? (
-                  <img
-                    src={reservation.client.profilePhoto}
-                    alt={`${reservation.client.firstName} ${reservation.client.lastName}`}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <span className="text-2xl">👤</span>
-                )}
+              <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
+                <span className="res-chip res-chip-tone">
+                  <StatusIcon size={12} /> {statusStyle.label[lang]}
+                </span>
+                <span className="res-chip">
+                  {reservation.source === 'website'
+                    ? <><Globe size={12} /> {lang === 'fr' ? 'Site web' : 'الموقع'}</>
+                    : <><Building2 size={12} /> {lang === 'fr' ? 'Agence' : 'الوكالة'}</>}
+                </span>
               </div>
 
-              {/* Véhicule + immatriculation + origine (superposés en bas) */}
-              <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between gap-2">
+              <div className="absolute bottom-3 inset-x-3 flex items-end justify-between gap-2">
                 <div className="min-w-0">
                   <h4 className="font-black text-white text-base leading-tight truncate drop-shadow-md">
                     {reservation.car.brand} {reservation.car.model}
                   </h4>
-                  {/* Plaque : lettrage clair sur verre noir, comme une vraie plaque */}
-                  <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-black/55 backdrop-blur-md border border-white/25 text-white text-[11px] font-black tracking-[0.12em] shadow-sm">
+                  <span dir="ltr" className="inline-block mt-1 px-2 py-0.5 rounded-md bg-white/95 text-slate-900 text-[11px] font-black tracking-[0.12em] shadow-sm">
                     {reservation.car.registration}
                   </span>
                 </div>
-                <span className={`flex-shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-black shadow-md backdrop-blur-md border border-white/25 ${
-                  reservation.source === 'website' ? 'bg-indigo-500/90 text-white' : 'bg-black/55 text-white'
-                }`}>
-                  {reservation.source === 'website'
-                    ? (lang === 'fr' ? '🌐 Site' : '🌐 موقع')
-                    : (lang === 'fr' ? '🏢 Agence' : '🏢 وكالة')}
+                <span className="res-chip">
+                  <Clock size={12} /> {reservation.totalDays} {lang === 'fr' ? 'j' : 'ي'}
                 </span>
               </div>
             </div>
 
-            {/* Content */}
-            <div className="p-5 flex flex-col flex-1">
-              {/* Client */}
-              <div className="mb-3">
-                <h3 className="font-black text-lg text-saas-text-main leading-tight truncate">
-                  {reservation.client.firstName} {reservation.client.lastName}
-                </h3>
-                <p className="flex items-center gap-1.5 text-sm text-saas-text-muted mt-0.5">
-                  <Phone className="w-3.5 h-3.5 text-saas-text-muted" /> {reservation.client.phone}
+            <div className="p-4 sm:p-5 flex flex-col flex-1 gap-4">
+              {/* ── Client ── */}
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-xl overflow-hidden flex-shrink-0 flex items-center justify-center text-sm font-black text-white bg-gradient-to-br from-saas-primary-start to-saas-primary-end shadow-sm">
+                  {client.profilePhoto ? (
+                    <img src={client.profilePhoto} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  ) : initials}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-black text-[15px] text-saas-text-main leading-tight truncate">
+                    {client.firstName} {client.lastName}
+                  </h3>
+                  <a
+                    href={client.phone ? `tel:${client.phone}` : undefined}
+                    dir="ltr"
+                    className="inline-flex items-center gap-1.5 text-xs text-saas-text-muted hover:text-saas-primary-via mt-0.5 transition-colors"
+                  >
+                    <Phone className="w-3 h-3" /> {client.phone || '—'}
+                  </a>
+                </div>
+              </div>
+
+              {/* ── Trajet : départ → retour ── */}
+              <div className="res-well grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="ds-eyebrow">{lang === 'fr' ? 'Départ' : 'الانطلاق'}</p>
+                  <p className="text-[13px] font-black text-saas-text-main truncate">{fmtCardDate(reservation.step1.departureDate, lang)}</p>
+                  <p className="text-[11px] text-saas-text-muted">{reservation.step1.departureTime || '—'}</p>
+                </div>
+                <span className="w-7 h-7 rounded-full flex items-center justify-center bg-saas-surface border border-saas-border text-saas-primary-via">
+                  <ArrowRight size={14} className="rtl:rotate-180" />
+                </span>
+                <div className="min-w-0 text-end">
+                  <p className="ds-eyebrow">{lang === 'fr' ? 'Retour' : 'العودة'}</p>
+                  <p className="text-[13px] font-black text-saas-text-main truncate">{fmtCardDate(reservation.step1.returnDate, lang)}</p>
+                  <p className="text-[11px] text-saas-text-muted">{reservation.step1.returnTime || '—'}</p>
+                </div>
+              </div>
+
+              {/* ── Paiement ── */}
+              <div className="space-y-2">
+                <div className="flex items-end justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="ds-eyebrow">{lang === 'fr' ? 'Total' : 'الإجمالي'}</p>
+                    <p className="text-xl font-black text-saas-text-main whitespace-nowrap">
+                      {displayTotalPrice.toLocaleString('fr-FR')} <span className="text-xs font-bold text-saas-text-muted">{DA}</span>
+                    </p>
+                  </div>
+                  <div className="text-end min-w-0">
+                    <p className="ds-eyebrow">{lang === 'fr' ? 'Reste à payer' : 'المتبقي'}</p>
+                    <p className={`text-base font-black whitespace-nowrap ${isSettled ? 'text-emerald-500' : 'text-saas-danger-start'}`}>
+                      {isSettled ? (lang === 'fr' ? 'Soldé' : 'مسدد') : <>{remainingAmount.toLocaleString('fr-FR')} <span className="text-xs">{DA}</span></>}
+                    </p>
+                  </div>
+                </div>
+                <div className={`ds-meter ${isSettled ? 'tone-success' : 'tone-warning'}`}>
+                  <span style={{ width: `${paidPct}%` }} />
+                </div>
+                <p className="flex justify-between text-[11px] font-semibold text-saas-text-muted">
+                  <span>{lang === 'fr' ? 'Encaissé' : 'المحصّل'} : <span className="text-emerald-500 font-black">{paidAmount.toLocaleString('fr-FR')} {DA}</span></span>
+                  <span>{paidPct}%</span>
                 </p>
               </div>
 
-              {/* Dates & durée */}
-              <div className="flex flex-wrap gap-2 mb-4">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-saas-bg border border-saas-border text-xs font-semibold text-saas-text-muted">
-                  <Calendar className="w-3.5 h-3.5 text-saas-primary-via" />
-                  {reservation.step1.departureDate} → {reservation.step1.returnDate}
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-saas-bg border border-saas-border text-xs font-semibold text-saas-text-muted">
-                  <Clock className="w-3.5 h-3.5 text-saas-primary-via" />
-                  {reservation.totalDays} {lang === 'fr' ? 'jours' : 'أيام'}
-                </span>
-              </div>
-
-              {/* Bloc financier */}
-              <div className="res-well p-4 mb-4">
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{lang === 'fr' ? 'Total Réservation' : 'الإجمالي'}</div>
-                    <div className="text-xl font-black text-saas-text-main">{displayTotalPrice.toLocaleString('fr-FR')} <span className="text-xs font-bold text-saas-text-muted">{lang === 'fr' ? 'DA' : 'د.ج'}</span></div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{lang === 'fr' ? 'Payé' : 'مدفوع'}</div>
-                    <div className="text-lg font-black text-emerald-600">{paidAmount.toLocaleString('fr-FR')} <span className="text-xs font-bold text-emerald-600/70">{lang === 'fr' ? 'DA' : 'د.ج'}</span></div>
-                  </div>
-                </div>
-
-                <div className="w-full bg-saas-border rounded-full h-1.5 overflow-hidden mb-2">
-                  <div
-                    className={`h-1.5 rounded-full transition-all ${remainingAmount === 0 ? 'bg-gradient-to-r from-emerald-400 to-green-500' : 'bg-gradient-to-r from-amber-400 to-orange-500'}`}
-                    style={{ width: `${Math.min(100, Math.round((paidAmount / (displayTotalPrice || 1)) * 100))}%` }}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-saas-text-muted">{lang === 'fr' ? 'Reste à payer' : 'المتبقي'}</span>
-                  <span className={`font-black ${remainingAmount === 0 ? 'text-emerald-600' : 'text-red-600'}`}>{remainingAmount.toLocaleString('fr-FR')} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
-                </div>
-              </div>
-
-              {/* Actions */}
-              <div className="mt-auto space-y-2.5">
-              <div className="flex gap-2">
-                <button
-                  onClick={() => handleViewDetails(reservation)}
-                  className="flex-1 flex items-center justify-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-sm py-2.5 px-3 rounded-xl border border-blue-100 transition-colors"
-                >
-                  <Eye className="w-4 h-4" /> {lang === 'fr' ? 'Détails' : 'التفاصيل'}
-                </button>
-                {(can('planner','edit')) && (
-<button
-                  onClick={() => handleEdit(reservation)}
-                  className="flex-1 flex items-center justify-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold text-sm py-2.5 px-3 rounded-xl border border-amber-100 transition-colors"
-                >
-                  <Edit className="w-4 h-4" /> {lang === 'fr' ? 'Modifier' : 'تعديل'}
-                </button>
-)}
-                {(can('planner','delete')) && (
-<button
-                  onClick={() => handleDelete(reservation)}
-                  className="flex items-center justify-center bg-red-50 hover:bg-red-100 text-red-600 font-bold py-2.5 px-3 rounded-xl border border-red-100 transition-colors"
-                  title={lang === 'fr' ? 'Supprimer' : 'حذف'}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-)}
-              </div>
-
-              {/* Special Actions Row */}
-              <div className="flex gap-2 items-center flex-wrap">
-                {/*
-                  Inspection de départ — réservations en attente ou acceptées.
-                  Les deux ouvrent le même écran d'inspection seul : le formulaire
-                  d'édition ne connaît pas `inspectionMode` et affichait donc tout
-                  l'assistant au lieu de la seule check-list.
-                */}
-                {(reservation.status === 'pending' || reservation.status === 'accepted') && (
-                  ((can('planner','activate')) ? (
-<button
-                    onClick={() => {
-                      setSelectedReservation({ ...reservation });
-                      setShowInspectionMode(true);
-                      setCurrentView('create');
-                    }}
-                    className="flex-1 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
-                  >
-                    📋 {lang === 'fr' ? 'Inspection' : 'الفحص'}
-                  </button>
-) : null)
-                )}
-
-                {/* Confirmed Status - Activate Button */}
-                {reservation.status === 'confirmed' && (
-                  ((can('planner','activate')) ? (
-<button
-                    onClick={() => handleActivate(reservation)}
-                    className="flex-1 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
-                  >
-                    ✅ {lang === 'fr' ? 'Activer' : 'تفعيل'}
-                  </button>
-) : null)
-                )}
-
-                {/* Active Status - Complete Button */}
-                {reservation.status === 'active' && (
-                  ((can('planner','complete')) ? (
-<button
-                    onClick={() => handleComplete(reservation)}
-                    className="flex-1 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
-                  >
-                    🏁 {lang === 'fr' ? 'Terminer' : 'إنهاء'}
-                  </button>
-) : null)
-                )}
-
-                {/* Completed Status - Convert to Active Button */}
-                {reservation.status === 'completed' && (
-                  ((can('planner','activate')) ? (
-<button
-                    onClick={() => handleActivate(reservation)}
-                    className="flex-1 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
-                  >
-                    🔄 {lang === 'fr' ? 'Réactiver' : 'إعادة تفعيل'}
-                  </button>
-) : null)
-                )}
-
-                {/* Terminated Status - Convert to Active Button */}
-                {reservation.status === 'terminated' && (
-                  ((can('planner','activate')) ? (
-<button
-                    onClick={() => handleActivate(reservation)}
-                    className="flex-1 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
-                  >
-                    🔄 {lang === 'fr' ? 'Réactiver' : 'إعادة تفعيل'}
-                  </button>
-) : null)
-                )}
-
-                {/* Pay Debt Button - only when remaining > 0 */}
-                {remainingAmount > 0 && (
-                  ((can('planner','payments')) ? (
-<button
-                    onClick={() => setShowDebtModal({ reservation })}
-                    className="flex-1 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm flex items-center justify-center gap-2"
-                  >
-                    💰 {lang === 'fr' ? 'Payer dette' : 'سداد الدين'}
-                  </button>
-) : null)
-                )}
-
-                {/* Print Menu Button */}
-                {(can('planner','print')) && (
-<div className="relative">
-                  <button
-                    ref={el => (buttonRefs.current[reservation.id] = el)}
-                    onClick={() => {
-                      const btn = buttonRefs.current[reservation.id];
-                      if (btn) {
-                        const rect = btn.getBoundingClientRect();
-                        const card = btn.closest('.res-card');
-                        if (card instanceof HTMLElement) {
-                          const cardRect = card.getBoundingClientRect();
-                          const spaceRight = cardRect.right - rect.right;
-                          const menuWidth = 200; // approximate
-                          setMenuDirections(prev => ({
-                            ...prev,
-                            [reservation.id]: spaceRight < menuWidth ? 'left' : 'right'
-                          }));
-                        }
-                      }
-                      setOpenPrintMenu(openPrintMenu === reservation.id ? null : reservation.id);
-                    }}
-                    className="p-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl border border-indigo-100 transition-colors flex items-center gap-1"
-                    title={lang === 'fr' ? 'Plus d\'options' : 'خيارات أكثر'}
-                  >
-                    <MoreVertical className="w-4 h-4" />
-                  </button>
-                  
-                  {/* Dropdown Menu */}
-                  <AnimatePresence>
-                    {openPrintMenu === reservation.id && (
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.95, y: 5 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: 5 }}
-                        transition={{ duration: 0.2 }}
-                        className={`absolute bottom-12 bg-white rounded-lg shadow-2xl border border-saas-border z-50 min-w-max overflow-hidden ${menuDirections[reservation.id] === 'left' ? 'right-0' : 'left-0'}` }
-                      >
-                        <button
-                          onClick={() => handlePrint(reservation, 'quote')}
-                          className="w-full text-left px-4 py-3 hover:bg-indigo-50 text-saas-text-main font-bold flex items-center gap-2 border-b border-saas-border transition-colors"
-                        >
-                          📋 {lang === 'fr' ? 'Devis' : 'عرض أسعار'}
-                        </button>
-                        <button
-                          onClick={() => handlePrint(reservation, 'contract')}
-                          className="w-full text-left px-4 py-3 hover:bg-indigo-50 text-saas-text-main font-bold flex items-center gap-2 border-b border-saas-border transition-colors"
-                        >
-                          📄 {lang === 'fr' ? 'Contrat' : 'عقد'}
-                        </button>
-                        <button
-                          onClick={() => handleOpenConditions()}
-                          className="w-full text-left px-4 py-3 hover:bg-indigo-50 text-saas-text-main font-bold flex items-center gap-2 border-b border-saas-border transition-colors"
-                        >
-                          📋 {lang === 'fr' ? 'Conditions' : 'الشروط'}
-                        </button>
-                        <button
-                          onClick={() => handlePrint(reservation, 'invoice')}
-                          className="w-full text-left px-4 py-3 hover:bg-indigo-50 text-saas-text-main font-bold flex items-center gap-2 border-b border-saas-border transition-colors"
-                        >
-                          🧾 {lang === 'fr' ? 'Facture' : 'الفاتورة'}
-                        </button>
-                        <button
-                          onClick={() => handlePrint(reservation, 'versement')}
-                          className="w-full text-left px-4 py-3 hover:bg-indigo-50 text-saas-text-main font-bold flex items-center gap-2 border-b border-saas-border transition-colors"
-                        >
-                          💳 {lang === 'fr' ? 'Reçu' : 'إيصال'}
-                        </button>
-                        <button
-                          onClick={() => handlePrint(reservation, 'engagement')}
-                          className="w-full text-left px-4 py-3 hover:bg-indigo-50 text-saas-text-main font-bold flex items-center gap-2 border-b border-saas-border transition-colors"
-                        >
-                          🤝 {lang === 'fr' ? 'Engagement' : 'التزام'}
-                        </button>
-                        <button
-                          onClick={() => handlePrint(reservation, 'inspection')}
-                          className="w-full text-left px-4 py-3 hover:bg-indigo-50 text-saas-text-main font-bold flex items-center gap-2 border-b border-saas-border transition-colors"
-                        >
-                          🔍 {lang === 'fr' ? 'Inspection' : 'فحص المركبة'}
-                        </button>
-                        <button
-                          onClick={() => {
-                            setShowSendContractModal(reservation);
-                            setOpenPrintMenu(null);
-                          }}
-                          className="w-full text-left px-4 py-3 hover:bg-green-50 text-saas-text-main font-bold flex items-center gap-2 transition-colors"
-                        >
-                          📧 {lang === 'fr' ? 'Envoyer par Email' : 'إرسال بالبريد الإلكتروني'}
-                        </button>
-                      </motion.div>
+              {/* ── Actions ── */}
+              <div className="mt-auto space-y-2.5 pt-1">
+                {(next || canCollect) && (
+                  <div className="flex gap-2">
+                    {next && (
+                      <Button size="sm" block variant={next.variant} icon={next.icon} onClick={next.onClick}>
+                        {next.label}
+                      </Button>
                     )}
-                  </AnimatePresence>
-                </div>
-)}
-              </div>
+                    {canCollect && (
+                      <Button size="sm" block variant="success" icon={Wallet} onClick={() => setShowDebtModal({ reservation })}>
+                        {lang === 'fr' ? 'Encaisser' : 'تحصيل'}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <ActionBar className="justify-between">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <ActionIcon icon={Eye} tone="view" showLabel label={lang === 'fr' ? 'Détails' : 'التفاصيل'} onClick={() => handleViewDetails(reservation)} />
+                    {can('planner', 'edit') && (
+                      <ActionIcon icon={Edit} tone="edit" label={lang === 'fr' ? 'Modifier' : 'تعديل'} onClick={() => handleEdit(reservation)} />
+                    )}
+                    {can('planner', 'print') && (
+                      <ActionIcon icon={Printer} tone="print" label={lang === 'fr' ? 'Documents' : 'المستندات'} onClick={() => setOpenPrintMenu(reservation.id)} />
+                    )}
+                  </div>
+                  {can('planner', 'delete') && (
+                    <ActionIcon icon={Trash2} tone="delete" label={lang === 'fr' ? 'Supprimer' : 'حذف'} onClick={() => handleDelete(reservation)} />
+                  )}
+                </ActionBar>
               </div>
             </div>
-          </motion.div>
+          </motion.article>
           );
         })}
           </div>
@@ -1395,44 +1245,74 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
       )}
 
       {/* Delete Confirmation Modal */}
-      <AnimatePresence>
-        {showDeleteConfirm && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="glass-card max-w-sm w-full p-6 border border-saas-border"
-            >
-              <h3 className="text-lg font-black text-saas-text-main mb-4">
-                ⚠️ {lang === 'fr' ? 'Confirmer la Suppression' : 'تأكيد الحذف'}
-              </h3>
-              <p className="text-saas-text-muted mb-6">
-                {lang === 'fr' ? 'Êtes-vous sûr de vouloir supprimer cette réservation ? Cette action ne peut pas être annulée.' : 'هل أنت متأكد من حذف هذا الحجز؟ لا يمكن التراجع عن هذا الإجراء.'}
-              </p>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setShowDeleteConfirm(null)}
-                  className="flex-1 bg-saas-bg hover:bg-saas-secondary-start/10 text-saas-text-muted font-bold py-2 px-4 rounded-lg border border-saas-border hover:border-saas-secondary-start/20 transition-all"
-                >
-                  {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-                </button>
-                <button
-                  onClick={confirmDelete}
-                  className="flex-1 btn-saas-danger"
-                >
-                  🗑️ {lang === 'fr' ? 'Supprimer' : 'حذف'}
-                </button>
+      <ConfirmDialog
+        open={!!showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(null)}
+        onConfirm={confirmDelete}
+        icon={Trash2}
+        tone="danger"
+        title={lang === 'fr' ? 'Supprimer la réservation ?' : 'حذف الحجز؟'}
+        message={
+          showDeleteConfirm ? (
+            <div className="space-y-3">
+              <div className="res-well flex items-center gap-3 p-3">
+                <span className="w-10 h-10 rounded-xl bg-saas-danger-start/10 text-saas-danger-start flex items-center justify-center flex-shrink-0"><CarIcon size={18} /></span>
+                <div className="min-w-0">
+                  <p className="font-black text-saas-text-main truncate">{showDeleteConfirm.client?.firstName} {showDeleteConfirm.client?.lastName}</p>
+                  <p className="text-xs truncate">{showDeleteConfirm.car?.brand} {showDeleteConfirm.car?.model} · {showDeleteConfirm.step1?.departureDate} → {showDeleteConfirm.step1?.returnDate}</p>
+                </div>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <p>{lang === 'fr'
+                ? 'La réservation, ses paiements et ses inspections seront définitivement supprimés.'
+                : 'سيتم حذف الحجز ومدفوعاته وفحوصاته نهائياً.'}</p>
+            </div>
+          ) : null
+        }
+        confirmLabel={lang === 'fr' ? 'Supprimer' : 'حذف'}
+        cancelLabel={lang === 'fr' ? 'Annuler' : 'إلغاء'}
+      />
+
+      {/* Documents de la réservation */}
+      {(() => {
+        const docRes = openPrintMenu ? reservations.find(r => r.id === openPrintMenu) : null;
+        const docs: { key: string; tone: string; icon: React.ComponentType<{ size?: number }>; fr: string; ar: string; dfr: string; dar: string; run: () => void }[] = docRes ? [
+          { key: 'quote', tone: 'ds-act-print', icon: FileSpreadsheet, fr: 'Devis', ar: 'عرض أسعار', dfr: 'Estimation du prix', dar: 'تقدير السعر', run: () => handlePrint(docRes, 'quote') },
+          { key: 'contract', tone: 'ds-act-contract', icon: ScrollText, fr: 'Contrat', ar: 'العقد', dfr: 'Contrat de location', dar: 'عقد الإيجار', run: () => handlePrint(docRes, 'contract') },
+          { key: 'conditions', tone: 'ds-act-neutral', icon: FileText, fr: 'Conditions', ar: 'الشروط', dfr: 'Conditions générales', dar: 'الشروط العامة', run: () => handleOpenConditions() },
+          { key: 'invoice', tone: 'ds-act-invoice', icon: ReceiptText, fr: 'Facture', ar: 'الفاتورة', dfr: 'Facture client', dar: 'فاتورة العميل', run: () => handlePrint(docRes, 'invoice') },
+          { key: 'versement', tone: 'ds-act-money', icon: Wallet, fr: 'Reçu', ar: 'إيصال', dfr: 'Reçu de versement', dar: 'إيصال الدفع', run: () => handlePrint(docRes, 'versement') },
+          { key: 'engagement', tone: 'ds-act-edit', icon: Handshake, fr: 'Engagement', ar: 'التزام', dfr: "Lettre d'engagement", dar: 'رسالة التزام', run: () => handlePrint(docRes, 'engagement') },
+          { key: 'inspection', tone: 'ds-act-view', icon: SearchCheck, fr: 'Inspection', ar: 'فحص المركبة', dfr: "Fiche d'état du véhicule", dar: 'ورقة حالة المركبة', run: () => handlePrint(docRes, 'inspection') },
+          { key: 'mail', tone: 'ds-act-mail', icon: Mail, fr: 'Envoyer par email', ar: 'إرسال بالبريد', dfr: 'Contrat au client', dar: 'العقد إلى العميل', run: () => { setShowSendContractModal(docRes); setOpenPrintMenu(null); } },
+        ] : [];
+        return (
+          <Modal
+            open={!!docRes}
+            onClose={() => setOpenPrintMenu(null)}
+            icon={Printer}
+            tone="print"
+            size="lg"
+            title={lang === 'fr' ? 'Documents' : 'المستندات'}
+            subtitle={docRes ? `${docRes.client?.firstName ?? ''} ${docRes.client?.lastName ?? ''} · ${docRes.car?.brand ?? ''} ${docRes.car?.model ?? ''}` : ''}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {docs.map(d => {
+                const Icon = d.icon;
+                return (
+                  <button key={d.key} type="button" onClick={d.run} className={`ds-tile ${d.tone}`}>
+                    <span className="ds-tile-icon"><Icon size={18} /></span>
+                    <span className="min-w-0">
+                      <span className="ds-tile-title block">{lang === 'fr' ? d.fr : d.ar}</span>
+                      <span className="ds-tile-desc block">{lang === 'fr' ? d.dfr : d.dar}</span>
+                    </span>
+                    <ArrowRight size={15} className="ms-auto text-saas-text-muted rtl:rotate-180 flex-shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          </Modal>
+        );
+      })()}
 
 
   {/* Pay Debt Modal */}
@@ -1479,95 +1359,42 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
       </AnimatePresence>
 
       {/* Conditions Modal — aperçu imprimable (même design que l'interface du contrat) */}
-      <AnimatePresence>
-        {showConditionsModal && (
-          <>
-            <motion.div
-              key="conditions-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 backdrop-blur-sm bg-black/40 z-40"
-              onClick={() => setShowConditionsModal(false)}
-            />
-            <motion.div
-              key="conditions-modal"
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="fixed inset-0 z-50 flex items-center justify-center p-4"
-            >
-              <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
-                {/* Header */}
-                <div className="bg-gradient-to-r from-blue-600 to-blue-700 px-8 py-6 flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <h2 className="text-2xl font-bold text-white">
-                      {conditionsLanguage === 'fr' ? 'Conditions de Location' : 'شروط الإيجار'}
-                    </h2>
-                    {/* Sélecteur de langue */}
-                    <div className="flex gap-2 ml-8">
-                      <button
-                        onClick={() => setConditionsLanguage('fr')}
-                        className={`px-4 py-2 rounded-lg font-semibold transition-all ${
-                          conditionsLanguage === 'fr'
-                            ? 'bg-white text-blue-600'
-                            : 'bg-blue-500 text-white hover:bg-blue-400'
-                        }`}
-                      >
-                        🇫🇷 Français
-                      </button>
-                      <button
-                        onClick={() => setConditionsLanguage('ar')}
-                        className={`px-4 py-2 rounded-lg font-semibold transition-all ${
-                          conditionsLanguage === 'ar'
-                            ? 'bg-white text-blue-600'
-                            : 'bg-blue-500 text-white hover:bg-blue-400'
-                        }`}
-                      >
-                        🇸🇦 العربية
-                      </button>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setShowConditionsModal(false)}
-                    className="text-white hover:bg-white hover:bg-opacity-20 p-2 rounded-lg transition-all"
-                  >
-                    <X size={24} />
-                  </button>
-                </div>
-
-                {/* Zone d'aperçu */}
-                <div className="flex-1 overflow-auto bg-gradient-to-b from-gray-50 to-white p-8">
-                  <div className="bg-white rounded-lg shadow-lg p-0 mx-auto" style={{ width: '210mm' }}>
-                    <iframe
-                      srcDoc={generateConditionsPrintHTML(conditionsLanguage)}
-                      style={{ width: '100%', height: '600px', border: 'none', borderRadius: '0.5rem' }}
-                      title="Conditions Preview"
-                    />
-                  </div>
-                </div>
-
-                {/* Pied de page — actions */}
-                <div className="bg-gray-100 px-8 py-4 flex items-center justify-between border-t border-gray-200">
-                  <button
-                    onClick={() => setShowConditionsModal(false)}
-                    className="px-6 py-2 bg-gray-300 hover:bg-gray-400 text-gray-800 font-semibold rounded-lg transition-all"
-                  >
-                    {conditionsLanguage === 'fr' ? 'Fermer' : 'إغلاق'}
-                  </button>
-                  <button
-                    onClick={() => printHTMLDocument(generateConditionsPrintHTML(conditionsLanguage))}
-                    className="px-6 py-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-semibold rounded-lg transition-all flex items-center gap-2"
-                  >
-                    <Printer size={18} />
-                    {conditionsLanguage === 'fr' ? 'Imprimer' : 'طباعة'}
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+      <Modal
+        open={showConditionsModal}
+        onClose={() => setShowConditionsModal(false)}
+        icon={FileText}
+        tone="print"
+        size="xl"
+        title={conditionsLanguage === 'fr' ? 'Conditions de location' : 'شروط الإيجار'}
+        subtitle={lang === 'fr' ? 'Aperçu avant impression · format A4' : 'معاينة قبل الطباعة · مقاس A4'}
+        headerExtra={
+          <SegmentedTabs
+            size="sm"
+            value={conditionsLanguage}
+            onChange={(v: any) => setConditionsLanguage(v)}
+            options={[{ value: 'fr', label: 'Français' }, { value: 'ar', label: 'العربية' }]}
+          />
+        }
+        bodyClassName="bg-saas-bg"
+        footer={
+          <div className="flex gap-3 w-full justify-end">
+            <Button variant="outline" onClick={() => setShowConditionsModal(false)}>
+              {lang === 'fr' ? 'Fermer' : 'إغلاق'}
+            </Button>
+            <Button variant="print" icon={Printer} onClick={() => printHTMLDocument(generateConditionsPrintHTML(conditionsLanguage))}>
+              {lang === 'fr' ? 'Imprimer' : 'طباعة'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="mx-auto bg-white rounded-xl shadow-lg overflow-hidden w-full max-w-[210mm]">
+          <iframe
+            srcDoc={generateConditionsPrintHTML(conditionsLanguage)}
+            style={{ width: '100%', height: '62vh', border: 'none' }}
+            title="Conditions Preview"
+          />
+        </div>
+      </Modal>
 
       {showActivationModal && selectedReservationForActivation && (
         <ActivationModal
@@ -1629,142 +1456,125 @@ const PayDebtModal: React.FC<{
     setIsSaving(false);
   };
 
+  const DA = lang === 'fr' ? 'DA' : 'د.ج';
+  const METHODS: { value: 'cash' | 'card' | 'transfer' | 'check'; fr: string; ar: string; icon: React.ComponentType<{ size?: number }> }[] = [
+    { value: 'cash', fr: 'Espèces', ar: 'نقداً', icon: Banknote },
+    { value: 'card', fr: 'Carte', ar: 'بطاقة', icon: CreditCard },
+    { value: 'transfer', fr: 'Virement', ar: 'تحويل', icon: Landmark },
+    { value: 'check', fr: 'Chèque', ar: 'شيك', icon: FileText },
+  ];
+
   return (
-    <>
-      <motion.div
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-black/60 z-50"
-        onClick={onClose}
-      />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
-      >
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md pointer-events-auto overflow-hidden">
-          {/* Header */}
-          <div className="bg-gradient-to-r from-emerald-600 to-green-700 px-6 py-5 flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-black text-white">
-                💰 {lang === 'fr' ? 'Enregistrer un paiement' : 'تسجيل دفعة'}
-              </h2>
-              <p className="text-emerald-100 text-xs mt-0.5 font-medium">
-                {reservation.client?.firstName} {reservation.client?.lastName} · {reservation.car?.brand} {reservation.car?.model}
-              </p>
+    <Modal
+      open
+      onClose={onClose}
+      dismissable={!isSaving}
+      icon={Wallet}
+      tone="success"
+      size="md"
+      title={lang === 'fr' ? 'Encaisser un paiement' : 'تسجيل دفعة'}
+      subtitle={`${reservation.client?.firstName ?? ''} ${reservation.client?.lastName ?? ''} · ${reservation.car?.brand ?? ''} ${reservation.car?.model ?? ''}`}
+      footer={
+        <div className="flex gap-3 w-full">
+          <Button variant="outline" block onClick={onClose} disabled={isSaving}>
+            {lang === 'fr' ? 'Annuler' : 'إلغاء'}
+          </Button>
+          <Button variant="success" block icon={CircleCheck} loading={isSaving} disabled={!amountNum} onClick={handleSave}>
+            {lang === 'fr' ? 'Enregistrer' : 'حفظ'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        {/* Situation actuelle */}
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { l: lang === 'fr' ? 'Total' : 'الإجمالي', v: totalPrice, c: 'text-saas-text-main' },
+            { l: lang === 'fr' ? 'Déjà payé' : 'مدفوع', v: existingPaid, c: 'text-emerald-500' },
+            { l: lang === 'fr' ? 'Reste' : 'المتبقي', v: currentRemaining, c: 'text-saas-danger-start' },
+          ].map(x => (
+            <div key={x.l} className="res-well px-3 py-2.5 min-w-0">
+              <p className="ds-eyebrow truncate">{x.l}</p>
+              <p className={`text-sm sm:text-base font-black whitespace-nowrap ${x.c}`}>{x.v.toLocaleString('fr-FR')} <span className="text-[10px]">{DA}</span></p>
             </div>
-            <button onClick={onClose} className="p-2 hover:bg-white/20 rounded-xl transition-colors text-white">
-              <X size={20} />
+          ))}
+        </div>
+
+        {/* Montant */}
+        <Field label={lang === 'fr' ? 'Montant encaissé (DA)' : 'المبلغ المحصّل (د.ج)'} required>
+          <div className="relative">
+            <Input
+              type="number"
+              min={0}
+              max={currentRemaining}
+              value={amount}
+              autoFocus
+              onChange={e => setAmount(e.target.value)}
+              placeholder={`Max : ${currentRemaining.toLocaleString('fr-FR')}`}
+              className="!text-lg !font-black pe-28 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
+            <button
+              type="button"
+              onClick={() => setAmount(String(currentRemaining))}
+              className="absolute end-2 top-1/2 -translate-y-1/2 text-[11px] font-black uppercase tracking-wider text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1.5 rounded-lg transition-colors"
+            >
+              {lang === 'fr' ? 'Tout solder' : 'تسديد الكل'}
             </button>
           </div>
+        </Field>
 
-          <div className="p-6 space-y-5">
-            {/* Financial Summary */}
-            <div className="bg-slate-50 rounded-xl p-4 space-y-3">
-              <div className="flex justify-between text-sm">
-                <span className="text-slate-500 font-medium">{lang === 'fr' ? 'Total réservation' : 'إجمالي الحجز'}</span>
-                <span className="font-black text-slate-900">{totalPrice.toLocaleString('fr-FR')} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
-              </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-slate-500 font-medium">{lang === 'fr' ? 'Déjà payé' : 'مدفوع مسبقاً'}</span>
-                <span className="font-bold text-emerald-600">{existingPaid.toLocaleString('fr-FR')} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
-              </div>
-              <div className="flex justify-between text-sm border-t border-slate-200 pt-2">
-                <span className="text-red-500 font-bold">{lang === 'fr' ? 'Reste actuel' : 'المتبقي الحالي'}</span>
-                <span className="font-black text-red-600">{currentRemaining.toLocaleString('fr-FR')} {lang === 'fr' ? 'DA' : 'د.ج'}</span>
-              </div>
-            </div>
-
-            {/* Amount Input */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-black text-slate-700 uppercase tracking-wider">
-                {lang === 'fr' ? 'Montant à payer' : 'المبلغ للدفع'} *
-              </label>
-              <div className="relative">
-                <input
-                  type="number"
-                  min="0"
-                  max={currentRemaining}
-                  value={amount}
-                  onChange={e => setAmount(e.target.value)}
-                  placeholder={`Max: ${currentRemaining.toLocaleString('fr-FR')} DA`}
-                  className="w-full px-4 py-3 border border-slate-200 rounded-xl text-lg font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-                />
+        {/* Mode de paiement */}
+        <div className="space-y-1.5">
+          <p className="ds-label">{lang === 'fr' ? 'Mode de paiement' : 'طريقة الدفع'}</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {METHODS.map(m => {
+              const Icon = m.icon;
+              const on = method === m.value;
+              return (
                 <button
-                  onClick={() => setAmount(String(currentRemaining))}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg"
+                  key={m.value}
+                  type="button"
+                  onClick={() => setMethod(m.value)}
+                  aria-pressed={on}
+                  className={`flex flex-col items-center gap-1.5 py-2.5 rounded-xl border text-xs font-bold transition-all ${
+                    on
+                      ? 'border-emerald-500 bg-emerald-500/10 text-emerald-500 shadow-sm'
+                      : 'border-saas-border bg-saas-bg text-saas-text-muted hover:border-emerald-500/50'
+                  }`}
                 >
-                  {lang === 'fr' ? 'Tout' : 'الكل'}
+                  <Icon size={18} /> {lang === 'fr' ? m.fr : m.ar}
                 </button>
-              </div>
-            </div>
-
-            {/* New Remaining Preview */}
-            {amountNum > 0 && (
-              <motion.div
-                initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-                className="bg-gradient-to-r from-emerald-50 to-green-50 border border-emerald-200 rounded-xl p-4 space-y-2"
-              >
-                {/* Progress bar */}
-                <div className="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${pctPaid}%` }}
-                    className="h-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-500"
-                  />
-                </div>
-                <div className="flex justify-between text-xs font-bold">
-                  <span className="text-emerald-700">{lang === 'fr' ? 'Payé après' : 'بعد الدفع'}: {(existingPaid + amountNum).toLocaleString('fr-FR')} DA ({pctPaid}%)</span>
-                  <span className={newRemaining === 0 ? 'text-emerald-600' : 'text-amber-600'}>
-                    {lang === 'fr' ? 'Nouveau reste' : 'المتبقي الجديد'}: {newRemaining.toLocaleString('fr-FR')} DA
-                  </span>
-                </div>
-                {newRemaining === 0 && (
-                  <p className="text-emerald-700 font-bold text-xs text-center">
-                    ✅ {lang === 'fr' ? 'Réservation entièrement soldée !' : 'تم سداد الحجز بالكامل!'}
-                  </p>
-                )}
-              </motion.div>
-            )}
-
-            {/* Note */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-black text-slate-700 uppercase tracking-wider">
-                {lang === 'fr' ? 'Note (optionnel)' : 'ملاحظة (اختياري)'}
-              </label>
-              <input
-                type="text"
-                value={note}
-                onChange={e => setNote(e.target.value)}
-                placeholder={lang === 'fr' ? 'Ex: versement partiel...' : 'مثال: دفع جزئي...'}
-                className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-              />
-            </div>
-
-            {/* Actions */}
-            <div className="flex gap-3 pt-2">
-              <button
-                onClick={onClose}
-                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors"
-              >
-                {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={!amountNum || amountNum <= 0 || isSaving}
-                className="flex-1 py-3 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-bold rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {isSaving ? (
-                  <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> {lang === 'fr' ? 'Enregistrement...' : 'جاري الحفظ...'}</>
-                ) : (
-                  <>✅ {lang === 'fr' ? 'Enregistrer' : 'حفظ'}</>
-                )}
-              </button>
-            </div>
+              );
+            })}
           </div>
         </div>
-      </motion.div>
-    </>
+
+        {/* Aperçu après encaissement */}
+        <div className="res-well p-3.5 space-y-2">
+          <div className="flex justify-between text-xs font-bold text-saas-text-muted">
+            <span>{lang === 'fr' ? 'Après encaissement' : 'بعد التحصيل'}</span>
+            <span>{pctPaid}%</span>
+          </div>
+          <div className={`ds-meter ${newRemaining === 0 ? 'tone-success' : 'tone-warning'}`}>
+            <span style={{ width: `${pctPaid}%` }} />
+          </div>
+          <p className={`text-sm font-black ${newRemaining === 0 ? 'text-emerald-500' : 'text-saas-text-main'}`}>
+            {newRemaining === 0
+              ? (lang === 'fr' ? 'Réservation entièrement soldée' : 'تم سداد الحجز بالكامل')
+              : <>{lang === 'fr' ? 'Nouveau reste' : 'المتبقي الجديد'} : {newRemaining.toLocaleString('fr-FR')} {DA}</>}
+          </p>
+        </div>
+
+        <Field label={lang === 'fr' ? 'Note (facultatif)' : 'ملاحظة (اختياري)'}>
+          <Input
+            type="text"
+            value={note}
+            onChange={e => setNote(e.target.value)}
+            placeholder={lang === 'fr' ? 'Ex : versement partiel…' : 'مثال: دفع جزئي…'}
+          />
+        </Field>
+      </div>
+    </Modal>
   );
 };
 

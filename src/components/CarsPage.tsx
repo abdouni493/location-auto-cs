@@ -4,7 +4,7 @@ import { Car, Rental, Language, Expense, ReservationDetails } from '../types';
 import { CarCard } from './CarCard';
 import { CarModal } from './CarModal';
 import { CarDetailsModal } from './CarDetailsModal';
-import { ExpenseModal } from './ExpenseModal';
+import { VehicleExpenseModal } from './VehicleExpenseModal';
 import { HistoryModal } from './HistoryModal';
 import { CarReportModal } from './CarReportModal';
 import { ConfirmModal } from './ConfirmModal';
@@ -481,7 +481,10 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
         nextVidangeKm: expenseData.nextVidangeKm,
         expirationDate: expenseData.expirationDate,
         expenseName: expenseData.expenseName || expenseData.name,
-      };
+        // Filtres changés lors d'une vidange (fenêtre « dépense véhicule »).
+        ...(['oilFilterChanged', 'airFilterChanged', 'fuelFilterChanged', 'acFilterChanged'] as const)
+          .reduce((o, k) => ((expenseData as any)[k] !== undefined ? { ...o, [k]: (expenseData as any)[k] } : o), {}),
+      } as any;
       const result = await addVehicleExpense(newExpense);
       if (!result.success) {
         console.error('Error saving expense to DB', result.error);
@@ -684,11 +687,11 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
             car={selectedCar}
             lang={lang}
           />
-          <ExpenseModal
+          <VehicleExpenseModal
             isOpen={isExpenseModalOpen}
             onClose={() => setIsExpenseModalOpen(false)}
-            onSave={handleSaveExpense}
-            car={selectedCar}
+            onSave={handleSaveExpense as any}
+            cars={[selectedCar]}
             lang={lang}
           />
           <HistoryModal

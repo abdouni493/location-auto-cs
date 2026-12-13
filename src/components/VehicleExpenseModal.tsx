@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { VehicleExpense, Language, Car } from '../types';
 import { motion } from 'motion/react';
-import { X } from 'lucide-react';
+import {
+  CarFront, Pencil, Check, AlertTriangle, Droplets, Link2, ShieldCheck, ClipboardCheck,
+  Wrench, Receipt, Gauge, Filter, Flag, Wind, Fuel, Snowflake,
+} from 'lucide-react';
+import { Modal, Button, Section, Field, Input, Select, Textarea, Notice, Checkbox, springSnappy } from './ui';
 
 interface VehicleExpenseModalProps {
   isOpen: boolean;
@@ -22,7 +26,7 @@ export const VehicleExpenseModal: React.FC<VehicleExpenseModalProps> = ({
 }) => {
   const [formData, setFormData] = useState({
     carId: '',
-    type: 'vidange' as const,
+    type: 'vidange' as VehicleExpense['type'],
     cost: 0,
     date: new Date().toISOString().split('T')[0],
     note: '',
@@ -89,9 +93,8 @@ export const VehicleExpenseModal: React.FC<VehicleExpenseModalProps> = ({
         [name]: target.checked,
       }));
     } else {
-      const numValue = ['cost', 'currentMileage', 'nextVidangeKm', 'prochainKm'].includes(name)
-        ? parseInt(value) || 0
-        : value;
+      const isNum = ['cost', 'currentMileage', 'nextVidangeKm', 'prochainKm'].includes(name);
+      const numValue: any = isNum ? parseInt(value) || 0 : value;
 
       setFormData(prev => {
         const updated = {
@@ -137,8 +140,15 @@ export const VehicleExpenseModal: React.FC<VehicleExpenseModalProps> = ({
     }));
   };
 
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setError(null), [isOpen]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const fr = lang === 'fr';
+    if (!formData.carId) { setError(fr ? 'Choisissez le véhicule.' : 'اختر المركبة.'); return; }
+    if (formData.type === 'autre' && !formData.expenseName.trim()) { setError(fr ? 'Indiquez le nom de la dépense.' : 'أدخل اسم النفقة.'); return; }
+    if (!formData.date) { setError(fr ? 'Indiquez la date.' : 'أدخل التاريخ.'); return; }
     const submitData: Partial<VehicleExpense> = {
       carId: formData.carId,
       type: formData.type,
@@ -173,473 +183,152 @@ export const VehicleExpenseModal: React.FC<VehicleExpenseModalProps> = ({
 
   if (!isOpen) return null;
 
+  const fr = lang === 'fr';
+  const isKm = formData.type === 'vidange' || formData.type === 'chaine';
+  const hasExpiry = formData.type === 'assurance' || formData.type === 'controle';
+  const TYPES = [
+    { value: 'vidange', icon: Droplets, fr: 'Vidange', ar: 'تغيير الزيت' },
+    { value: 'chaine', icon: Link2, fr: 'Chaîne', ar: 'السلسلة' },
+    { value: 'assurance', icon: ShieldCheck, fr: 'Assurance', ar: 'التأمين' },
+    { value: 'controle', icon: ClipboardCheck, fr: 'Contrôle', ar: 'الفحص' },
+    { value: 'autre', icon: Wrench, fr: 'Autre', ar: 'أخرى' },
+  ] as const;
+  const FILTERS = [
+    { name: 'oilFilterChanged', icon: Droplets, fr: 'Filtre à huile', ar: 'فلتر الزيت' },
+    { name: 'airFilterChanged', icon: Wind, fr: 'Filtre à air', ar: 'فلتر الهواء' },
+    { name: 'fuelFilterChanged', icon: Fuel, fr: 'Filtre à carburant', ar: 'فلتر الوقود' },
+    { name: 'acFilterChanged', icon: Snowflake, fr: 'Filtre climatisation', ar: 'فلتر التكييف' },
+  ] as const;
+  const selectedCar = cars.find(c => c.id === formData.carId);
+  const onField = (e: React.ChangeEvent<any>) => { handleChange(e); if (error) setError(null); };
+
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-white w-full max-w-md rounded-[2rem] shadow-2xl overflow-hidden flex flex-col border border-saas-border max-h-[90vh]"
-      >
-        <div className="p-6 border-b border-saas-border flex items-center justify-between bg-linear-to-r from-saas-primary-start via-saas-primary-via to-saas-primary-end text-white">
-          <h2 className="text-2xl font-black uppercase tracking-tighter flex items-center gap-3">
-            🚗 {{fr: 'Dépense Véhicule', ar: 'نفقة المركبة'}[lang]}
-          </h2>
-          <button onClick={onClose} className="p-2.5 hover:bg-white/20 rounded-xl transition-colors">
-            <X size={24} />
-          </button>
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      size="lg"
+      tone="primary"
+      icon={expense?.id ? Pencil : CarFront}
+      title={expense?.id ? (fr ? 'Modifier la dépense' : 'تعديل النفقة') : (fr ? 'Nouvelle dépense véhicule' : 'نفقة مركبة جديدة')}
+      subtitle={selectedCar ? `${selectedCar.brand} ${selectedCar.model} · ${selectedCar.registration}` : (fr ? 'Entretien, assurance, contrôle…' : 'صيانة، تأمين، فحص…')}
+      footer={
+        <div className="flex gap-3 w-full">
+          <Button variant="outline" block onClick={onClose}>{fr ? 'Annuler' : 'إلغاء'}</Button>
+          {/* Une dépense pré-remplie depuis la maintenance n'a pas d'id : c'est un
+              AJOUT à l'historique. Seule une dépense existante affiche « Enregistrer ». */}
+          <Button variant="primary" block icon={Check} type="submit" form="vehicle-expense-form">
+            {expense?.id ? (fr ? 'Enregistrer' : 'حفظ') : (fr ? 'Ajouter la dépense' : 'إضافة النفقة')}
+          </Button>
         </div>
+      }
+    >
+      <form id="vehicle-expense-form" onSubmit={handleSubmit} className="space-y-5" noValidate>
+        {error && <Notice tone="error" icon={AlertTriangle}>{error}</Notice>}
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar">
-          {/* Car Selection */}
-          <div className="space-y-2">
-            <label className="label-saas">🚗 {{fr: 'Véhicule *', ar: 'المركبة *'}[lang]}</label>
-            <select
-              name="carId"
-              value={formData.carId}
-              onChange={handleCarChange}
-              className="input-saas"
-              required
-            >
-              <option value="">{{fr: 'Sélectionner un véhicule', ar: 'اختر مركبة'}[lang]}</option>
-              {cars.map(car => (
-                <option key={car.id} value={car.id}>
-                  {car.brand} {car.model} ({car.registration})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Expense Type */}
-          <div className="space-y-2">
-            <label className="label-saas">💰 {{fr: 'Type de dépense *', ar: 'نوع النفقة *'}[lang]}</label>
-            <div className="grid grid-cols-2 gap-2">
-              {['vidange', 'assurance', 'controle', 'chaine', 'autre'].map(type => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, type: type as any }))}
-                  className={`py-2 px-2 rounded-lg font-bold text-xs transition-all flex flex-col items-center gap-1 ${
-                    formData.type === type
-                      ? 'btn-saas-primary'
-                      : 'btn-saas-outline'
-                  }`}
-                >
-                  {{
-                    vidange: { icon: '🛢️', label: lang === 'fr' ? 'Vidange' : 'تغيير الزيت' },
-                    assurance: { icon: '🛡️', label: lang === 'fr' ? 'Assurance' : 'التأمين' },
-                    controle: { icon: '🛠️', label: lang === 'fr' ? 'Contrôle' : 'الفحص' },
-                    chaine: { icon: '⛓️', label: lang === 'fr' ? 'Chaîne' : 'السلسلة' },
-                    autre: { icon: '❓', label: lang === 'fr' ? 'Autre' : 'آخر' },
-                  }[type] && (
-                    <>
-                      <span className="text-lg">{{
-                        vidange: '🛢️',
-                        assurance: '🛡️',
-                        controle: '🛠️',
-                        chaine: '⛓️',
-                        autre: '❓',
-                      }[type]}</span>
-                      <span>{{
-                        vidange: lang === 'fr' ? 'Vidange' : 'تغيير الزيت',
-                        assurance: lang === 'fr' ? 'Assurance' : 'التأمين',
-                        controle: lang === 'fr' ? 'Contrôle' : 'الفحص',
-                        chaine: lang === 'fr' ? 'Chaîne' : 'السلسلة',
-                        autre: lang === 'fr' ? 'Autre' : 'آخر',
-                      }[type]}</span>
-                    </>
-                  )}
-                </button>
-              ))}
+        <Section padded title={fr ? 'Véhicule & type' : 'المركبة والنوع'} icon={CarFront}>
+          <div className="space-y-4">
+            <Field label={fr ? 'Véhicule' : 'المركبة'} required>
+              <Select name="carId" value={formData.carId} onChange={(e) => { handleCarChange(e); setError(null); }}>
+                <option value="">{fr ? 'Sélectionner un véhicule' : 'اختر مركبة'}</option>
+                {cars.map(car => (
+                  <option key={car.id} value={car.id}>{car.brand} {car.model} ({car.registration})</option>
+                ))}
+              </Select>
+            </Field>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2" role="radiogroup" aria-label={fr ? 'Type de dépense' : 'نوع النفقة'}>
+              {TYPES.map(t => {
+                const Icon = t.icon;
+                const on = formData.type === t.value;
+                return (
+                  <motion.button
+                    key={t.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    whileTap={{ scale: 0.96 }}
+                    transition={springSnappy}
+                    onClick={() => { setFormData(prev => ({ ...prev, type: t.value as any })); setError(null); }}
+                    className={`flex flex-col items-center gap-1.5 py-3 rounded-xl border text-xs font-bold transition-all ${
+                      on
+                        ? 'border-saas-primary-via bg-saas-primary-via/10 text-saas-text-main shadow-sm'
+                        : 'border-saas-border bg-saas-bg text-saas-text-muted hover:border-saas-primary-via/50'
+                    }`}
+                  >
+                    <span className={`w-9 h-9 rounded-lg flex items-center justify-center ${on ? 'bg-saas-primary-via text-white' : 'bg-saas-surface border border-saas-border'}`}>
+                      <Icon size={17} />
+                    </span>
+                    {fr ? t.fr : t.ar}
+                  </motion.button>
+                );
+              })}
             </div>
           </div>
+        </Section>
 
-          {/* VIDANGE SECTION */}
-          {formData.type === 'vidange' && (
-            <>
-              {/* Current Mileage - NOW EDITABLE */}
-              <div className="space-y-2">
-                <label className="label-saas">🚗 {{fr: 'Kilométrage Actuel', ar: 'المسافة الحالية'}[lang]}</label>
-                <input
-                  type="number"
-                  name="currentMileage"
-                  value={formData.currentMileage || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas text-lg font-bold text-center"
-                  min="0"
-                  required
-                />
-              </div>
-
-              {/* Cost */}
-              <div className="space-y-2">
-                <label className="label-saas">💵 {{fr: 'Coût (DZD)', ar: 'التكلفة (دينار)'}[lang]}</label>
-                <input
-                  type="number"
-                  name="cost"
-                  value={formData.cost || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas"
-                  min="0"
-                />
-              </div>
-
-              {/* Date */}
-              <div className="space-y-2">
-                <label className="label-saas">📅 {{fr: 'Date', ar: 'التاريخ'}[lang]}</label>
-                <input
-                  type="date"
-                  name="date"
-                  value={formData.date}
-                  onChange={handleChange}
-                  className="input-saas"
-                  required
-                />
-              </div>
-
-              {/* Next Vidange KM - Editable with automatic Prochain calculation */}
-              <div className="space-y-2">
-                <label className="label-saas">↩️ {{fr: 'Km pour Prochaine Vidange', ar: 'كم للتغيير التالي'}[lang]}</label>
-                <input
-                  type="number"
-                  name="nextVidangeKm"
-                  value={formData.nextVidangeKm || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas"
-                  min="0"
-                />
-              </div>
-
-              {/* Prochain - NOW EDITABLE with automatic nextVidangeKm calculation */}
-              <div className="space-y-2">
-                <label className="label-saas">🏁 {{fr: 'Prochain', ar: 'القادم'}[lang]}</label>
-                <input
-                  type="number"
-                  name="prochainKm"
-                  value={formData.prochainKm || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas text-lg font-bold text-center text-green-600"
-                  min="0"
-                />
-              </div>
-
-              {/* Filter Tracking Section */}
-              <div className="space-y-3 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                <label className="label-saas">🔧 {{fr: 'Filtres changés', ar: 'الفلاتر المتغيرة'}[lang]}</label>
-                <div className="space-y-2">
-                  {/* Oil Filter */}
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      id="oilFilterChanged"
-                      name="oilFilterChanged"
-                      checked={formData.oilFilterChanged}
-                      onChange={handleChange}
-                      className="w-4 h-4 rounded cursor-pointer"
-                    />
-                    <label htmlFor="oilFilterChanged" className="cursor-pointer flex items-center gap-2 text-sm font-medium">
-                      <span>🛢️</span>
-                      <span>{{fr: 'Filtre à huile', ar: 'فلتر الزيت'}[lang]}</span>
-                    </label>
-                  </div>
-
-                  {/* Air Filter */}
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      id="airFilterChanged"
-                      name="airFilterChanged"
-                      checked={formData.airFilterChanged}
-                      onChange={handleChange}
-                      className="w-4 h-4 rounded cursor-pointer"
-                    />
-                    <label htmlFor="airFilterChanged" className="cursor-pointer flex items-center gap-2 text-sm font-medium">
-                      <span>💨</span>
-                      <span>{{fr: 'Filtre à air', ar: 'فلتر الهواء'}[lang]}</span>
-                    </label>
-                  </div>
-
-                  {/* Fuel Filter */}
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      id="fuelFilterChanged"
-                      name="fuelFilterChanged"
-                      checked={formData.fuelFilterChanged}
-                      onChange={handleChange}
-                      className="w-4 h-4 rounded cursor-pointer"
-                    />
-                    <label htmlFor="fuelFilterChanged" className="cursor-pointer flex items-center gap-2 text-sm font-medium">
-                      <span>⛽</span>
-                      <span>{{fr: 'Filtre à carburant', ar: 'فلتر الوقود'}[lang]}</span>
-                    </label>
-                  </div>
-
-                  {/* AC Filter */}
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      id="acFilterChanged"
-                      name="acFilterChanged"
-                      checked={formData.acFilterChanged}
-                      onChange={handleChange}
-                      className="w-4 h-4 rounded cursor-pointer"
-                    />
-                    <label htmlFor="acFilterChanged" className="cursor-pointer flex items-center gap-2 text-sm font-medium">
-                      <span>❄️</span>
-                      <span>{{fr: 'Filtre climatisation', ar: 'فلتر تكييف الهواء'}[lang]}</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* CHAÎNE SECTION */}
-          {formData.type === 'chaine' && (
-            <>
-              {/* Current Mileage - EDITABLE */}
-              <div className="space-y-2">
-                <label className="label-saas">🚗 {{fr: 'Kilométrage Actuel', ar: 'المسافة الحالية'}[lang]}</label>
-                <input
-                  type="number"
-                  name="currentMileage"
-                  value={formData.currentMileage || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas text-lg font-bold text-center"
-                  min="0"
-                  required
-                />
-              </div>
-
-              {/* Cost */}
-              <div className="space-y-2">
-                <label className="label-saas">💵 {{fr: 'Coût (DZD)', ar: 'التكلفة (دينار)'}[lang]}</label>
-                <input
-                  type="number"
-                  name="cost"
-                  value={formData.cost || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas"
-                  min="0"
-                />
-              </div>
-
-              {/* Date */}
-              <div className="space-y-2">
-                <label className="label-saas">📅 {{fr: 'Date', ar: 'التاريخ'}[lang]}</label>
-                <input
-                  type="date"
-                  name="date"
-                  value={formData.date}
-                  onChange={handleChange}
-                  className="input-saas"
-                  required
-                />
-              </div>
-
-              {/* Next Chaîne KM - Editable with automatic Prochain calculation */}
-              <div className="space-y-2">
-                <label className="label-saas">↩️ {{fr: 'Km pour Prochaine Chaîne', ar: 'كم للسلسلة التالية'}[lang]}</label>
-                <input
-                  type="number"
-                  name="nextVidangeKm"
-                  value={formData.nextVidangeKm || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas"
-                  min="0"
-                />
-              </div>
-
-              {/* Prochain - NOW EDITABLE with automatic nextVidangeKm calculation */}
-              <div className="space-y-2">
-                <label className="label-saas">🏁 {{fr: 'Prochain', ar: 'القادم'}[lang]}</label>
-                <input
-                  type="number"
-                  name="prochainKm"
-                  value={formData.prochainKm || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas text-lg font-bold text-center text-green-600"
-                  min="0"
-                />
-              </div>
-            </>
-          )}
-
-          {/* AUTRE SECTION */}
-          {formData.type === 'autre' && (
-            <>
-              {/* Expense Name */}
-              <div className="space-y-2">
-                <label className="label-saas">📝 {{fr: 'Nom de la dépense', ar: 'اسم النفقة'}[lang]}</label>
-                <input
-                  type="text"
-                  name="expenseName"
-                  value={formData.expenseName}
-                  onChange={handleChange}
-                  placeholder={{fr: 'Réparation pneu', ar: 'إصلاح الإطار'}[lang]}
-                  className="input-saas"
-                  required
-                />
-              </div>
-
-              {/* Cost */}
-              <div className="space-y-2">
-                <label className="label-saas">💵 {{fr: 'Coût (DZD)', ar: 'التكلفة (دينار)'}[lang]}</label>
-                <input
-                  type="number"
-                  name="cost"
-                  value={formData.cost || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas"
-                  min="0"
-                />
-              </div>
-
-              {/* Date */}
-              <div className="space-y-2">
-                <label className="label-saas">📅 {{fr: 'Date', ar: 'التاريخ'}[lang]}</label>
-                <input
-                  type="date"
-                  name="date"
-                  value={formData.date}
-                  onChange={handleChange}
-                  className="input-saas"
-                  required
-                />
-              </div>
-            </>
-          )}
-
-          {/* ASSURANCE SECTION */}
-          {formData.type === 'assurance' && (
-            <>
-              {/* Cost */}
-              <div className="space-y-2">
-                <label className="label-saas">💵 {{fr: 'Coût (DZD)', ar: 'التكلفة (دينار)'}[lang]}</label>
-                <input
-                  type="number"
-                  name="cost"
-                  value={formData.cost || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas"
-                  min="0"
-                />
-              </div>
-
-              {/* Date */}
-              <div className="space-y-2">
-                <label className="label-saas">📅 {{fr: 'Date', ar: 'التاريخ'}[lang]}</label>
-                <input
-                  type="date"
-                  name="date"
-                  value={formData.date}
-                  onChange={handleChange}
-                  className="input-saas"
-                  required
-                />
-              </div>
-
-              {/* Expiration Date */}
-              <div className="space-y-2">
-                <label className="label-saas">🛡️ {{fr: 'Date d\'expiration', ar: 'تاريخ الانتهاء'}[lang]}</label>
-                <input
-                  type="date"
-                  name="expirationDate"
-                  value={formData.expirationDate}
-                  onChange={handleChange}
-                  className="input-saas"
-                />
-              </div>
-            </>
-          )}
-
-          {/* CONTRÔLE SECTION */}
-          {formData.type === 'controle' && (
-            <>
-              {/* Cost */}
-              <div className="space-y-2">
-                <label className="label-saas">💵 {{fr: 'Coût (DZD)', ar: 'التكلفة (دينار)'}[lang]}</label>
-                <input
-                  type="number"
-                  name="cost"
-                  value={formData.cost || ''}
-                  onChange={handleChange}
-                  placeholder="0"
-                  className="input-saas"
-                  min="0"
-                />
-              </div>
-
-              {/* Date */}
-              <div className="space-y-2">
-                <label className="label-saas">📅 {{fr: 'Date', ar: 'التاريخ'}[lang]}</label>
-                <input
-                  type="date"
-                  name="date"
-                  value={formData.date}
-                  onChange={handleChange}
-                  className="input-saas"
-                  required
-                />
-              </div>
-
-              {/* Expiration Date */}
-              <div className="space-y-2">
-                <label className="label-saas">🛠️ {{fr: 'Date d\'expiration', ar: 'تاريخ الانتهاء'}[lang]}</label>
-                <input
-                  type="date"
-                  name="expirationDate"
-                  value={formData.expirationDate}
-                  onChange={handleChange}
-                  className="input-saas"
-                />
-              </div>
-            </>
-          )}
-
-          {/* Note */}
-          <div className="space-y-2">
-            <label className="label-saas">📄 {{fr: 'Note (optionnel)', ar: 'ملاحظة (اختياري)'}[lang]}</label>
-            <textarea
-              name="note"
-              value={formData.note}
-              onChange={handleChange}
-              placeholder="Détails supplémentaires..."
-              className="input-saas resize-none"
-              rows={3}
-            />
+        <Section padded title={fr ? 'Détails' : 'التفاصيل'} icon={Receipt}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {formData.type === 'autre' && (
+              <Field label={fr ? 'Nom de la dépense' : 'اسم النفقة'} required className="sm:col-span-2">
+                <Input name="expenseName" value={formData.expenseName} onChange={onField} placeholder={fr ? 'Ex : Réparation pneu' : 'مثال: إصلاح الإطار'} />
+              </Field>
+            )}
+            <Field label={fr ? 'Montant (DA)' : 'المبلغ (د.ج)'}>
+              <Input type="number" min={0} name="cost" value={formData.cost || ''} onChange={onField} placeholder="0" />
+            </Field>
+            <Field label={fr ? 'Date' : 'التاريخ'} required>
+              <Input type="date" name="date" value={formData.date} onChange={onField} />
+            </Field>
+            {hasExpiry && (
+              <Field label={fr ? "Date d'expiration" : 'تاريخ الانتهاء'} hint={fr ? 'Sert aux alertes de la maintenance' : 'تُستعمل في تنبيهات الصيانة'} className="sm:col-span-2">
+                <Input type="date" name="expirationDate" value={formData.expirationDate} onChange={onField} />
+              </Field>
+            )}
           </div>
-        </form>
+        </Section>
 
-        {/* Footer */}
-        <div className="p-6 border-t border-saas-border flex items-center gap-3 bg-saas-bg">
-          <button
-            onClick={onClose}
-            className="flex-1 py-3 px-4 rounded-lg font-bold text-sm bg-white border-2 border-saas-border hover:bg-saas-bg-light transition-colors text-saas-text-main"
-          >
-            {{fr: 'Annuler', ar: 'إلغاء'}[lang]}
-          </button>
-          <button
-            onClick={handleSubmit}
-            className="flex-1 btn-saas-primary py-3"
-          >
-            {/* Une dépense pré-remplie depuis la maintenance n'a pas d'id : c'est
-                un AJOUT à l'historique, pas une modification. Seule une dépense
-                existante (avec id, éditée depuis la page Dépenses) affiche « Modifier ». */}
-            {{fr: expense?.id ? 'Modifier' : 'Ajouter', ar: expense?.id ? 'تعديل' : 'إضافة'}[lang]}
-          </button>
-        </div>
-      </motion.div>
-    </div>
+        {isKm && (
+          <Section padded title={fr ? 'Kilométrage' : 'العداد'} icon={Gauge}>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Field label={fr ? 'Relevé actuel (km)' : 'العداد الحالي (كم)'}>
+                <Input type="number" min={0} name="currentMileage" value={formData.currentMileage || ''} onChange={onField} placeholder="0" />
+              </Field>
+              <Field label={fr ? 'Intervalle (km)' : 'المسافة (كم)'} hint={fr ? 'Ex : 10 000' : 'مثال: 10000'}>
+                <Input type="number" min={0} name="nextVidangeKm" value={formData.nextVidangeKm || ''} onChange={onField} placeholder="10000" />
+              </Field>
+              <Field label={formData.type === 'vidange' ? (fr ? 'Prochaine vidange à' : 'التغيير القادم عند') : (fr ? 'Prochaine chaîne à' : 'السلسلة القادمة عند')}>
+                <Input type="number" min={0} name="prochainKm" value={formData.prochainKm || ''} onChange={onField} placeholder="0" className="!font-black !text-emerald-500" />
+              </Field>
+            </div>
+            <p className="mt-3 inline-flex items-center gap-2 text-xs text-saas-text-muted">
+              <Flag size={13} className="text-saas-primary-via" />
+              {fr
+                ? `Alerte quand le compteur approchera ${(formData.prochainKm || 0).toLocaleString('fr-FR')} km.`
+                : `تنبيه عند اقتراب العداد من ${(formData.prochainKm || 0).toLocaleString('fr-FR')} كم.`}
+            </p>
+          </Section>
+        )}
+
+        {formData.type === 'vidange' && (
+          <Section padded title={fr ? 'Filtres changés' : 'الفلاتر المتغيرة'} icon={Filter}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {FILTERS.map(f => (
+                <Checkbox
+                  key={f.name}
+                  card
+                  icon={f.icon}
+                  checked={(formData as any)[f.name]}
+                  onChange={(v) => setFormData(prev => ({ ...prev, [f.name]: v }))}
+                  label={fr ? f.fr : f.ar}
+                />
+              ))}
+            </div>
+          </Section>
+        )}
+
+        <Field label={fr ? 'Note' : 'ملاحظة'} hint={fr ? 'Facultatif' : 'اختياري'}>
+          <Textarea name="note" value={formData.note} onChange={handleChange} rows={3} placeholder={fr ? 'Garage, pièces, remarques…' : 'الورشة، القطع، ملاحظات…'} className="resize-none" />
+        </Field>
+      </form>
+    </Modal>
   );
 };

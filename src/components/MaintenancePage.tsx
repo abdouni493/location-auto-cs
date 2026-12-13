@@ -169,7 +169,9 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
       type: 'vidange',
       date: new Date().toISOString().split('T')[0],
       currentMileage: car.mileage,
-      nextVidangeKm: car.mileage + 10000,
+      // Intervalle (km) jusqu'à la prochaine : la fenêtre calcule elle-même
+      // « prochaine à » = kilométrage actuel + intervalle.
+      nextVidangeKm: 10000,
     };
     setPrefilledExpense(expense);
     setIsExpenseModalOpen(true);
@@ -183,7 +185,9 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
       type: 'chaine',
       date: new Date().toISOString().split('T')[0],
       currentMileage: car.mileage,
-      nextVidangeKm: car.mileage + 10000,
+      // Intervalle (km) jusqu'à la prochaine : la fenêtre calcule elle-même
+      // « prochaine à » = kilométrage actuel + intervalle.
+      nextVidangeKm: 10000,
     };
     setPrefilledExpense(expense);
     setIsExpenseModalOpen(true);
@@ -339,7 +343,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
             <AnimatePresence mode="popLayout">
               {filteredData.map((maintenance) => (
                 <MaintenanceCard

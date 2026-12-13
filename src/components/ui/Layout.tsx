@@ -241,7 +241,9 @@ export const Section: React.FC<{
   className?: string;
   /** Sans cadre : juste un titre au-dessus du contenu. */
   bare?: boolean;
-}> = ({ title, icon: Icon, actions, children, className = '', bare = false }) => (
+  /** Ajoute la marge intérieure du corps (formulaires). */
+  padded?: boolean;
+}> = ({ title, icon: Icon, actions, children, className = '', bare = false, padded = false }) => (
   <section className={bare ? className : `ds-section ${className}`}>
     {(title || actions) && (
       <div className="ds-section-head">
@@ -256,7 +258,7 @@ export const Section: React.FC<{
         {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
       </div>
     )}
-    {children}
+    {padded ? <div className="p-4 sm:p-5">{children}</div> : children}
   </section>
 );
 

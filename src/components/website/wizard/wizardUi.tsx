@@ -16,16 +16,7 @@ export const C = {
   elevated:  'var(--color-vel-elevated)',
 };
 
-export const ALGERIAN_WILAYAS = [
-  '01 - Adrar','02 - Chlef','03 - Laghouat','04 - Oum El Bouaghi','05 - Batna',
-  '06 - Béjaïa','07 - Biskra','08 - Béchar','09 - Blida','10 - Boumerdès',
-  '11 - Teboussem','12 - Tlemcen','13 - Tiaret','14 - Tizi Ouzou','15 - Alger (urban)',
-  '16 - Alger','17 - Sétif','18 - Saïda','19 - Skikda','20 - Sidi Bel Abbès',
-  '21 - Annaba','22 - Guelma','23 - Constantine','24 - Médéa','25 - Mostaganem',
-  "26 - M'sila",'27 - Mascara','28 - Ouargla','29 - Oran','30 - El Bayadh',
-  '31 - Illizi','32 - Bordj Baji Mokhtar','33 - Ouled Djellal','34 - Béni Abbès',
-  '35 - In Salah','36 - In Guezzam','37 - Touggourt','38 - Djanet',
-];
+export { ALGERIAN_WILAYAS } from '../../../utils/wilayas';
 
 // ─── Helpers dates locales (évite le décalage UTC de toISOString) ────────────
 export const toYmd = (d: Date): string =>

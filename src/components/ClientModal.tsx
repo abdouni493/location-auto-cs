@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
 import { Client, Language } from '../types';
-import { X, Loader2 } from 'lucide-react';
+import {
+  UserPlus, UserCog, User, IdCard, CarFront, MapPin, FileImage, Plus, X, Loader2,
+  AlertTriangle, Check, Ban, BookUser, FileQuestion, Contact,
+} from 'lucide-react';
+import { Modal, Button, Section, Field, Input, Select, Notice, PhotoPicker, ChoiceGroup } from './ui';
+import { wilayaOptions } from '../utils/wilayas';
 import { uploadClientProfilePhoto, uploadClientDocument } from '../services/uploadClientImage';
 
 interface ClientModalProps {
@@ -81,10 +85,8 @@ export const ClientModal: React.FC<ClientModalProps> = ({ isOpen, onClose, onSav
     }
   };
 
-  const handleProfilePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-      const file = files[0];
+  const handleProfilePhotoChange = async (file: File) => {
+    {
       setUploading(true);
       setUploadError(null);
       try {
@@ -135,8 +137,8 @@ export const ClientModal: React.FC<ClientModalProps> = ({ isOpen, onClose, onSav
     }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setValidationError(null);
     
     // Validation
@@ -172,381 +174,168 @@ export const ClientModal: React.FC<ClientModalProps> = ({ isOpen, onClose, onSav
     }
   };
 
-  const wilayas = [
-    '01 - Adrar', '02 - Chlef', '03 - Laghouat', '04 - Oum El Bouaghi', '05 - Batna',
-    '06 - Béjaïa', '07 - Biscrra', '08 - Béchar', '09 - Blida', '10 - Boumerdès',
-    '11 - Tébessa', '12 - Tlemcen', '13 - Tiaret', '14 - Tizi Ouzou', '15 - Alger',
-    '16 - Alger', '17 - Sétif', '18 - Saïda', '19 - Skikda', '20 - Sidi-Bel-Abbès',
-    '21 - Annaba', '22 - Guelma', '23 - Constantine', '24 - Médéa', '25 - Mostaganem',
-    '26 - M\'Sila', '27 - Mascara', '28 - Ouargla', '29 - Oran', '30 - El Asnam',
-    '31 - Oran', '32 - El Bayad', '33 - Illizi', '34 - Bordj Bou Arréridj',
-    '35 - Boumerdès', '36 - El Taraf', '37 - Tindouf', '38 - Tissemsilt',
-    '39 - El Oued', '40 - Khenchela', '41 - Souk Ahras', '42 - Tipaza',
-    '43 - Mila', '44 - Aïn Defla', '45 - Naâma', '46 - Aïn Témouchent',
-    '47 - Ghardaïa', '48 - Relizane', '49 - Draa Ben Stita', '50 - Moughla',
-    '51 - Beni Ounif', '52 - Hassi Messaoud', '53 - El Hadjira', '54 - Ain Salah',
-    '55 - In Aménas', '56 - Timimoun', '57 - Ouled Driss', '58 - Zaouatellah'
-  ];
+  const fr = lang === 'fr';
+  const initials = `${formData.firstName?.[0] ?? ''}${formData.lastName?.[0] ?? ''}`.toUpperCase();
+  const hasDoc = formData.documentType && formData.documentType !== 'none';
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-white w-full max-w-md rounded-[2rem] shadow-2xl overflow-hidden flex flex-col border border-saas-border max-h-[90vh]"
-      >
-        <div className="p-6 border-b border-saas-border flex items-center justify-between bg-linear-to-r from-saas-primary-start via-saas-primary-via to-saas-primary-end text-white">
-          <div>
-            <h2 className="text-2xl font-black uppercase tracking-tighter flex items-center gap-3">
-              {client ? '✏️' : '👤'} 
-              {client 
-                ? (lang === 'fr' ? 'Modifier Client' : 'تعديل العميل')
-                : (lang === 'fr' ? 'Nouveau Client' : 'عميل جديد')}
-            </h2>
-            <p className="text-white/70 text-[10px] font-bold uppercase tracking-widest mt-1">
-              {lang === 'fr' ? 'Informations complètes' : 'المعلومات الكاملة'}
-            </p>
-          </div>
-          <button onClick={onClose} className="p-2.5 hover:bg-white/20 rounded-xl transition-colors">
-            <X size={24} />
-          </button>
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      dismissable={!saving}
+      size="lg"
+      tone="primary"
+      icon={client ? UserCog : UserPlus}
+      title={client ? (fr ? 'Modifier le client' : 'تعديل العميل') : (fr ? 'Nouveau client' : 'عميل جديد')}
+      subtitle={fr ? 'Identité, permis, pièce d’identité et adresse' : 'الهوية، الرخصة، الوثيقة والعنوان'}
+      footer={
+        <div className="flex gap-3 w-full">
+          <Button variant="outline" block onClick={onClose} disabled={saving}>
+            {fr ? 'Annuler' : 'إلغاء'}
+          </Button>
+          <Button variant="primary" block icon={Check} loading={saving} disabled={uploading} type="submit" form="client-form">
+            {client ? (fr ? 'Enregistrer' : 'حفظ') : (fr ? 'Créer le client' : 'إنشاء العميل')}
+          </Button>
         </div>
-
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5 custom-scrollbar">
-          {/* Photos & Médias */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-black text-saas-primary-via uppercase tracking-[0.2em]">
-              📸 {lang === 'fr' ? 'Photos & Médias' : 'الصور والوسائط'}
-            </h3>
-            <div className="flex flex-col items-center">
-              <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-saas-primary-via shadow-lg bg-saas-bg flex items-center justify-center mb-3">
-                {formData.profilePhoto ? (
-                  <img src={formData.profilePhoto} alt="Profile" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                ) : (
-                  <span className="text-3xl">👤</span>
-                )}
-              </div>
-              <div className="text-center">
-                <p className="text-xs font-black text-saas-primary-via uppercase tracking-[0.2em] mb-2">
-                  👤 {lang === 'fr' ? 'Photo de Profil' : 'صورة الملف الشخصي'}
-                </p>
-                {uploadError && (
-                  <p className="text-xs text-red-600 mb-2">{uploadError}</p>
-                )}
-                <label className={`btn-saas-primary px-4 py-2 text-sm cursor-pointer flex items-center justify-center gap-2 ${uploading ? 'opacity-50' : ''}`}>
-                  {uploading ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin" />
-                      {lang === 'fr' ? 'Téléchargement...' : 'جاري...'}
-                    </>
-                  ) : (
-                    <>
-                      📷 {lang === 'fr' ? 'Charger Photo' : 'تحميل الصورة'}
-                    </>
-                  )}
-                  <input type="file" accept="image/*" onChange={handleProfilePhotoChange} className="hidden" disabled={uploading} />
-                </label>
-              </div>
-            </div>
-          </div>
-
-          {/* Personal Information */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-black text-saas-primary-via uppercase tracking-[0.2em]">
-              👤 {lang === 'fr' ? 'Informations Personnelles' : 'المعلومات الشخصية'}
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <label className="label-saas">✍️ {lang === 'fr' ? 'Nom de Famille *' : 'اسم العائلة *'}</label>
-                <input
-                  type="text"
-                  name="lastName"
-                  value={formData.lastName}
-                  onChange={handleChange}
-                  placeholder="Boudjellal"
-                  className="input-saas"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="label-saas">✍️ {lang === 'fr' ? 'Prénom *' : 'الاسم الأول *'}</label>
-                <input
-                  type="text"
-                  name="firstName"
-                  value={formData.firstName}
-                  onChange={handleChange}
-                  placeholder="Ahmed"
-                  className="input-saas"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="label-saas">📱 {lang === 'fr' ? 'Téléphone *' : 'الهاتف *'}</label>
-              <input
-                type="tel"
-                name="phone"
-                value={formData.phone}
-                onChange={handleChange}
-                placeholder="+213 5 1234 5678"
-                className="input-saas"
-                required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="label-saas">📧 {lang === 'fr' ? 'Email (optionnel)' : 'البريد الإلكتروني (اختياري)'}</label>
-              <input
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                placeholder="client@email.com"
-                className="input-saas"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <label className="label-saas">🎂 {lang === 'fr' ? 'Date Naissance' : 'تاريخ الميلاد'}</label>
-                <input
-                  type="date"
-                  name="dateOfBirth"
-                  value={formData.dateOfBirth}
-                  onChange={handleChange}
-                  className="input-saas"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="label-saas">📍 {lang === 'fr' ? 'Lieu Naissance' : 'مكان الميلاد'}</label>
-                <input
-                  type="text"
-                  name="placeOfBirth"
-                  value={formData.placeOfBirth}
-                  onChange={handleChange}
-                  placeholder="Alger"
-                  className="input-saas"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Official Documents */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-black text-saas-primary-via uppercase tracking-[0.2em]">
-              🆔 {lang === 'fr' ? 'Documents Officiels' : 'الوثائق الرسمية'}
-            </h3>
-            <div className="space-y-2">
-              <label className="label-saas">🚗 {lang === 'fr' ? 'N° Permis *' : 'رقم الرخصة *'}</label>
-              <input
-                type="text"
-                name="licenseNumber"
-                value={formData.licenseNumber}
-                onChange={handleChange}
-                placeholder="DZA12345678"
-                className="input-saas"
-                required
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <label className="label-saas">📅 {{fr: 'Délivrance Permis', ar: 'استخراج الرخصة'}[lang]}</label>
-                <input
-                  type="date"
-                  name="licenseDeliveryDate"
-                  value={formData.licenseDeliveryDate}
-                  onChange={handleChange}
-                  className="input-saas"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="label-saas">⏱️ {lang === 'fr' ? 'Expiration Permis' : 'انتهاء الرخصة'}</label>
-                <input
-                  type="date"
-                  name="licenseExpirationDate"
-                  value={formData.licenseExpirationDate}
-                  onChange={handleChange}
-                  className="input-saas"
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <label className="label-saas">📍 {{fr: 'Lieu Délivrance Permis', ar: 'مكان استخراج الرخصة'}[lang]}</label>
-              <input
-                type="text"
-                name="licenseDeliveryPlace"
-                value={formData.licenseDeliveryPlace}
-                onChange={handleChange}
-                placeholder="Alger"
-                className="input-saas"
-              />
-            </div>
-          </div>
-
-          {/* Additional Documents */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-black text-saas-primary-via uppercase tracking-[0.2em]">
-              🎫 {{fr: 'Type Document Additionnel', ar: 'نوع الوثيقة الإضافية'}[lang]}
-            </h3>
-            <div className="space-y-2">
-              <label className="label-saas">🎫 {{fr: 'Type Doc', ar: 'نوع الوثيقة'}[lang]}</label>
-              <select name="documentType" value={formData.documentType || 'none'} onChange={handleChange} className="input-saas">
-                <option value="none">{{fr: 'Aucun', ar: 'لا يوجد'}[lang]}</option>
-                <option value="id_card">{{fr: 'Carte d\'Identité', ar: 'بطاقة هوية'}[lang]}</option>
-                <option value="passport">{{fr: 'Passeport', ar: 'جواز السفر'}[lang]}</option>
-                <option value="autre">{{fr: 'Autre', ar: 'أخرى'}[lang]}</option>
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <label className="label-saas">🔢 {{fr: 'N° Document', ar: 'رقم الوثيقة'}[lang]}</label>
-              <input
-                type="text"
-                name="documentNumber"
-                value={formData.documentNumber}
-                onChange={handleChange}
-                placeholder={{fr: 'Numéro...', ar: 'الرقم...'}[lang]}
-                className="input-saas"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <label className="label-saas">📅 {{fr: 'Délivrance', ar: 'الاستخراج'}[lang]}</label>
-                <input
-                  type="date"
-                  name="documentDeliveryDate"
-                  value={formData.documentDeliveryDate}
-                  onChange={handleChange}
-                  className="input-saas"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="label-saas">⏰ {{fr: 'Expiration', ar: 'الانتهاء'}[lang]}</label>
-                <input
-                  type="date"
-                  name="documentExpirationDate"
-                  value={formData.documentExpirationDate}
-                  onChange={handleChange}
-                  className="input-saas"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="label-saas">📍 {{fr: 'Adresse Délivrance', ar: 'عنوان الاستخراج'}[lang]}</label>
-              <input
-                type="text"
-                name="documentDeliveryAddress"
-                value={formData.documentDeliveryAddress}
-                onChange={handleChange}
-                placeholder={{fr: 'Adresse...', ar: 'العنوان...'}[lang]}
-                className="input-saas"
-              />
-            </div>
-          </div>
-
-          {/* Address & Location */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-black text-saas-primary-via uppercase tracking-[0.2em]">
-              🏠 {{fr: 'Adresse & Localisation', ar: 'العنوان والموقع'}[lang]}
-            </h3>
-            <div className="space-y-2">
-              <label className="label-saas">🏙️ {{fr: 'Wilaya *', ar: 'الولاية *'}[lang]}</label>
-              <select name="wilaya" value={formData.wilaya || '16 - Alger'} onChange={handleChange} className="input-saas">
-                {wilayas.map(w => (
-                  <option key={w} value={w}>{w}</option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <label className="label-saas">📮 {{fr: 'Adresse Complète', ar: 'العنوان الكامل'}[lang]}</label>
-              <input
-                type="text"
-                name="completeAddress"
-                value={formData.completeAddress}
-                onChange={handleChange}
-                placeholder={{fr: '123 Rue Principal, Alger', ar: 'العنوان الكامل'}[lang]}
-                className="input-saas"
-              />
-            </div>
-          </div>
-
-          {/* Scanned Documents */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-black text-saas-primary-via uppercase tracking-[0.2em]">
-              📄 {lang === 'fr' ? 'Documents Scannés' : 'المستندات الممسوحة ضوئياً'}
-            </h3>
-            {uploadError && (
-              <p className="text-xs text-red-600">{uploadError}</p>
-            )}
-            <label className={`btn-saas-primary px-4 py-2 text-sm cursor-pointer flex items-center justify-center gap-2 ${uploading ? 'opacity-50' : ''}`}>
-              {uploading ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  {lang === 'fr' ? 'Téléchargement...' : 'جاري...'}
-                </>
-              ) : (
-                <>
-                  📄 {lang === 'fr' ? 'Ajouter Documents' : 'إضافة المستندات'}
-                </>
-              )}
-              <input type="file" accept="image/*,.pdf" onChange={handleDocumentUpload} className="hidden" disabled={uploading} />
-            </label>
-            
-            {/* Document Preview Grid */}
-            {formData.scannedDocuments && formData.scannedDocuments.length > 0 && (
-              <div className="grid grid-cols-2 gap-3">
-                {formData.scannedDocuments.map((doc, idx) => (
-                  <div key={idx} className="relative group rounded-lg overflow-hidden border border-saas-border">
-                    <img src={doc} alt={`Document ${idx + 1}`} className="w-full h-24 object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => removeDocument(idx)}
-                      className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                    >
-                      <span className="text-white text-2xl">✕</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </form>
-
-        {/* Actions */}
+      }
+    >
+      <form id="client-form" onSubmit={handleSubmit} className="space-y-5" noValidate>
         {(validationError || uploadError) && (
-          <div className="px-6 py-3 bg-red-50 border-t border-red-200">
-            <p className="text-red-600 text-sm font-medium">
-              ⚠️ {validationError || uploadError}
-            </p>
-          </div>
+          <Notice tone="error" icon={AlertTriangle}>{validationError || uploadError}</Notice>
         )}
-        <div className="p-6 border-t border-saas-border flex items-center gap-4 bg-saas-bg">
-          <button 
-            onClick={onClose} 
-            className="flex-1 btn-saas-outline py-3"
-            disabled={saving}
-          >
-            {{fr: 'Annuler', ar: 'إلغاء'}[lang]}
-          </button>
-          <button 
-            onClick={handleSubmit}
-            className="flex-1 btn-saas-primary py-3 flex items-center justify-center gap-2"
-            disabled={saving || uploading}
-          >
-            {saving ? (
-              <>
-                <Loader2 size={16} className="animate-spin" />
-                {lang === 'fr' ? 'Enregistrement...' : 'جاري الحفظ...'}
-              </>
-            ) : (
-              lang === 'fr' ? 'Enregistrer' : 'حفظ'
-            )}
-          </button>
-        </div>
-      </motion.div>
-    </div>
+
+        <PhotoPicker
+          src={formData.profilePhoto}
+          uploading={uploading}
+          onFile={handleProfilePhotoChange}
+          onRemove={() => setFormData(prev => ({ ...prev, profilePhoto: '' }))}
+          placeholder={initials || <User size={30} />}
+          title={[formData.firstName, formData.lastName].filter(Boolean).join(' ') || (fr ? 'Photo du client' : 'صورة العميل')}
+          hint={fr ? 'Facultative · JPG ou PNG' : 'اختيارية · JPG أو PNG'}
+          addLabel={fr ? 'Ajouter une photo' : 'إضافة صورة'}
+          changeLabel={fr ? 'Changer' : 'تغيير'}
+          removeLabel={fr ? 'Retirer' : 'إزالة'}
+        />
+
+        <Section padded title={fr ? 'Identité & contact' : 'الهوية والاتصال'} icon={User}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label={fr ? 'Nom' : 'اسم العائلة'} required>
+              <Input name="lastName" value={formData.lastName || ''} onChange={handleChange} placeholder="Boudjellal" autoFocus />
+            </Field>
+            <Field label={fr ? 'Prénom' : 'الاسم'} required>
+              <Input name="firstName" value={formData.firstName || ''} onChange={handleChange} placeholder="Ahmed" />
+            </Field>
+            <Field label={fr ? 'Téléphone' : 'الهاتف'} required>
+              <Input type="tel" dir="ltr" name="phone" value={formData.phone || ''} onChange={handleChange} placeholder="0555 12 34 56" />
+            </Field>
+            <Field label={fr ? 'E-mail' : 'البريد الإلكتروني'} hint={fr ? 'Facultatif' : 'اختياري'}>
+              <Input type="email" dir="ltr" name="email" value={formData.email || ''} onChange={handleChange} placeholder="client@email.com" />
+            </Field>
+            <Field label={fr ? 'Date de naissance' : 'تاريخ الميلاد'}>
+              <Input type="date" name="dateOfBirth" value={formData.dateOfBirth || ''} onChange={handleChange} />
+            </Field>
+            <Field label={fr ? 'Lieu de naissance' : 'مكان الميلاد'}>
+              <Input name="placeOfBirth" value={formData.placeOfBirth || ''} onChange={handleChange} placeholder={fr ? 'Alger' : 'الجزائر'} />
+            </Field>
+          </div>
+        </Section>
+
+        <Section padded title={fr ? 'Permis de conduire' : 'رخصة السياقة'} icon={CarFront}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label={fr ? 'Numéro de permis' : 'رقم الرخصة'} required className="sm:col-span-2">
+              <Input name="licenseNumber" dir="ltr" value={formData.licenseNumber || ''} onChange={handleChange} placeholder="DZA12345678" />
+            </Field>
+            <Field label={fr ? 'Délivré le' : 'تاريخ الاستخراج'}>
+              <Input type="date" name="licenseDeliveryDate" value={formData.licenseDeliveryDate || ''} onChange={handleChange} />
+            </Field>
+            <Field label={fr ? 'Expire le' : 'تاريخ الانتهاء'}>
+              <Input type="date" name="licenseExpirationDate" value={formData.licenseExpirationDate || ''} onChange={handleChange} />
+            </Field>
+            <Field label={fr ? 'Lieu de délivrance' : 'مكان الاستخراج'} className="sm:col-span-2">
+              <Input name="licenseDeliveryPlace" value={formData.licenseDeliveryPlace || ''} onChange={handleChange} placeholder={fr ? 'Daïra de…' : 'دائرة…'} />
+            </Field>
+          </div>
+        </Section>
+
+        <Section padded title={fr ? "Pièce d'identité" : 'وثيقة الهوية'} icon={IdCard}>
+          <ChoiceGroup
+            cols={4}
+            ariaLabel={fr ? 'Type de pièce' : 'نوع الوثيقة'}
+            value={(formData.documentType as any) || 'none'}
+            onChange={(v) => setFormData(prev => ({ ...prev, documentType: v as any }))}
+            options={[
+              { value: 'none', label: fr ? 'Aucune' : 'لا يوجد', icon: Ban },
+              { value: 'id_card', label: fr ? "Carte d'identité" : 'بطاقة هوية', icon: Contact },
+              { value: 'passport', label: fr ? 'Passeport' : 'جواز السفر', icon: BookUser },
+              { value: 'autre', label: fr ? 'Autre' : 'أخرى', icon: FileQuestion },
+            ] as any}
+          />
+          {hasDoc && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+              <Field label={fr ? 'Numéro' : 'الرقم'} className="sm:col-span-2">
+                <Input name="documentNumber" dir="ltr" value={formData.documentNumber || ''} onChange={handleChange} placeholder={fr ? 'Numéro de la pièce' : 'رقم الوثيقة'} />
+              </Field>
+              <Field label={fr ? 'Délivrée le' : 'تاريخ الاستخراج'}>
+                <Input type="date" name="documentDeliveryDate" value={formData.documentDeliveryDate || ''} onChange={handleChange} />
+              </Field>
+              <Field label={fr ? 'Expire le' : 'تاريخ الانتهاء'}>
+                <Input type="date" name="documentExpirationDate" value={formData.documentExpirationDate || ''} onChange={handleChange} />
+              </Field>
+              <Field label={fr ? 'Lieu de délivrance' : 'مكان الاستخراج'} className="sm:col-span-2">
+                <Input name="documentDeliveryAddress" value={formData.documentDeliveryAddress || ''} onChange={handleChange} placeholder={fr ? 'Commune, daïra…' : 'البلدية، الدائرة…'} />
+              </Field>
+            </div>
+          )}
+        </Section>
+
+        <Section padded title={fr ? 'Adresse' : 'العنوان'} icon={MapPin}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label={fr ? 'Wilaya' : 'الولاية'}>
+              <Select name="wilaya" value={formData.wilaya || '16 - Alger'} onChange={handleChange}>
+                {wilayaOptions(formData.wilaya).map(w => <option key={w} value={w}>{w}</option>)}
+              </Select>
+            </Field>
+            <Field label={fr ? 'Adresse complète' : 'العنوان الكامل'}>
+              <Input name="completeAddress" value={formData.completeAddress || ''} onChange={handleChange} placeholder={fr ? 'Rue, cité, commune' : 'الشارع، الحي، البلدية'} />
+            </Field>
+          </div>
+        </Section>
+
+        <Section padded
+          title={fr ? 'Documents scannés' : 'المستندات الممسوحة'}
+          icon={FileImage}
+          actions={
+            <label className={`ds-btn ds-btn-outline h-8 px-3 text-[11px] gap-1.5 rounded-lg cursor-pointer ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
+              {uploading ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
+              {fr ? 'Ajouter' : 'إضافة'}
+              <input type="file" accept="image/*,.pdf" className="hidden" disabled={uploading}
+                onChange={e => { handleDocumentUpload(e); e.target.value = ''; }} />
+            </label>
+          }
+        >
+          {formData.scannedDocuments && formData.scannedDocuments.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {formData.scannedDocuments.map((doc, idx) => (
+                <div key={idx} className="relative group rounded-xl overflow-hidden border border-saas-border bg-saas-bg">
+                  <img src={doc} alt={`Document ${idx + 1}`} className="w-full h-24 object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => removeDocument(idx)}
+                    aria-label={fr ? 'Retirer ce document' : 'إزالة الوثيقة'}
+                    className="absolute top-1.5 end-1.5 w-7 h-7 rounded-lg bg-black/65 text-white flex items-center justify-center opacity-90 hover:bg-red-600 transition-colors"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-saas-text-muted">
+              {fr ? 'Permis, pièce d’identité… (photo ou PDF). Facultatif.' : 'الرخصة، بطاقة الهوية… (صورة أو PDF). اختياري.'}
+            </p>
+          )}
+        </Section>
+      </form>
+    </Modal>
   );
 };
