@@ -12,6 +12,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { DatabaseService } from '../services/DatabaseService';
 
+import { usePermissions } from '../permissions';
 interface ClientsPageProps {
   lang: Language;
   isAuthLoading?: boolean;
@@ -41,6 +42,7 @@ const MOCK_RENTALS: Rental[] = [
 ];
 
 export const ClientsPage: React.FC<ClientsPageProps> = ({ lang, isAuthLoading = false, user = null }) => {
+  const { can, isAdmin } = usePermissions();
   const [clients, setClients] = useState<Client[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -156,9 +158,11 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ lang, isAuthLoading = 
           </Badge>
         }
         actions={
-          <Button variant="primary" icon={Plus} onClick={handleAddClient}>
+          ((can('clients','create')) ? (
+<Button variant="primary" icon={Plus} onClick={handleAddClient}>
             {lang === 'fr' ? 'Nouveau client' : 'عميل جديد'}
           </Button>
+) : null)
         }
       />
 
@@ -195,8 +199,8 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ lang, isAuthLoading = 
                 key={client.id}
                 client={client}
                 lang={lang}
-                onEdit={() => handleEditClient(client)}
-                onDelete={() => handleDeleteClick(client.id)}
+                onEdit={!(can('clients','edit')) ? undefined : () => handleEditClient(client)}
+                onDelete={!(can('clients','delete')) ? undefined : () => handleDeleteClick(client.id)}
                 onViewDetails={() => handleViewDetails(client)}
                 onHistory={() => handleViewHistory(client)}
               />
@@ -212,9 +216,11 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ lang, isAuthLoading = 
                     : 'لا يوجد عميل يطابق هذا البحث.'
                 }
                 action={
-                  <Button variant="primary" icon={Plus} onClick={handleAddClient}>
+                  ((can('clients','create')) ? (
+<Button variant="primary" icon={Plus} onClick={handleAddClient}>
                     {lang === 'fr' ? 'Nouveau client' : 'عميل جديد'}
                   </Button>
+) : null)
                 }
               />
             </div>

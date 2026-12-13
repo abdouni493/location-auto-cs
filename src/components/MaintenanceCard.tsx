@@ -7,7 +7,7 @@ import { Edit2 } from 'lucide-react';
 interface MaintenanceCardProps {
   maintenance: MaintenanceStatus;
   lang: Language;
-  onEditCar: (car: Car) => void;
+  onEditCar?: (car: Car) => void;
   onVidangeClick: (car: Car, expenseId?: string) => void;
   onChaineClick: (car: Car, expenseId?: string) => void;
   onAssuranceClick: (car: Car, expenseId?: string) => void;
@@ -107,14 +107,16 @@ export const MaintenanceCard: React.FC<MaintenanceCardProps> = ({
         </div>
 
         {/* Edit Button */}
-        <motion.button
+        {(onEditCar) && (
+<motion.button
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.9 }}
-          onClick={() => onEditCar(car)}
+          onClick={() => onEditCar?.(car)}
           className="absolute top-3 left-3 p-2.5 bg-white/95 hover:bg-white text-saas-primary-via rounded-xl transition-all shadow-lg hover:shadow-xl"
         >
           <Edit2 size={18} />
         </motion.button>
+)}
       </div>
 
       {/* Car Info */}

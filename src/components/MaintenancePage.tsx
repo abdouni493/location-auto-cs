@@ -15,6 +15,7 @@ import {
 import { getCars, updateCar } from '../services/carService';
 import { addVehicleExpense, updateVehicleExpense, getVehicleExpenses } from '../services/expenseService';
 
+import { usePermissions } from '../permissions';
 interface MaintenancePageProps {
   lang: Language;
   isAuthLoading?: boolean;
@@ -26,6 +27,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
   isAuthLoading = false,
   user = null,
 }) => {
+  const { can, isAdmin } = usePermissions();
   const location = useLocation();
   const [cars, setCars] = useState<Car[]>([]);
   const [maintenanceData, setMaintenanceData] = useState<MaintenanceStatus[]>([]);
@@ -344,11 +346,11 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                   key={maintenance.car.id}
                   maintenance={maintenance}
                   lang={lang}
-                  onEditCar={handleEditCar}
-                  onVidangeClick={handleVidangeClick}
-                  onChaineClick={handleChaineClick}
-                  onAssuranceClick={handleAssuranceClick}
-                  onControleClick={handleControleClick}
+                  onEditCar={!(can('vehicles','edit') || can('maintenance','edit')) ? undefined : handleEditCar}
+                  onVidangeClick={!(can('maintenance','create') || can('maintenance','edit')) ? () => {} : handleVidangeClick}
+                  onChaineClick={!(can('maintenance','create') || can('maintenance','edit')) ? () => {} : handleChaineClick}
+                  onAssuranceClick={!(can('maintenance','create') || can('maintenance','edit')) ? () => {} : handleAssuranceClick}
+                  onControleClick={!(can('maintenance','create') || can('maintenance','edit')) ? () => {} : handleControleClick}
                 />
               ))}
             </AnimatePresence>

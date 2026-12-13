@@ -27,8 +27,8 @@ import { SIDEBAR_ITEMS } from './constants';
 import { AGENCY_BRANDING_EVENT, DatabaseService } from './services/DatabaseService';
 import { applyBranding, BRANDING_CACHE_KEY } from './utils/branding';
 import { setupErrorInterceptor } from './utils/errorInterceptor';
-import { DebugAuth } from './utils/debugAuth';
-import { sessionService } from './utils/sessionService';
+import { AuthService } from './services/AuthService';
+import { PermissionsProvider, allowedTabs, hasPermission } from './permissions';
 
 // Initialize global error interceptor on load
 setupErrorInterceptor();
@@ -80,8 +80,24 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   maintenanceAlertsCount, webOrdersCount, cars,
 }) => {
   const activeItem = SIDEBAR_ITEMS.find(item => item.id === activeTab) || SIDEBAR_ITEMS[0];
+  // Interfaces this account may open (all of them for the admin).
+  const visibleTabs = allowedTabs(user);
 
   const renderContent = () => {
+    // A worker opening an interface he was not given (typed URL, old link…).
+    if (!hasPermission(user, activeTab, 'view')) {
+      return (
+        <EmptyState
+          icon={activeItem.icon}
+          title={lang === 'fr' ? 'Accès non autorisé' : 'وصول غير مسموح'}
+          message={
+            lang === 'fr'
+              ? "L'administrateur ne vous a pas donné accès à cette interface."
+              : 'لم يمنحك المدير صلاحية الوصول إلى هذه الواجهة.'
+          }
+        />
+      );
+    }
     switch (activeTab) {
       case 'dashboard':
         return <DashboardPage lang={lang} isAuthLoading={isAuthLoading} user={user} />;
@@ -163,6 +179,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         setActiveTab={onTabChange}
         alertsCount={maintenanceAlertsCount}
         webOrdersCount={webOrdersCount}
+        allowedTabs={visibleTabs}
       />
 
       <div
@@ -212,6 +229,25 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   );
 };
 
+/** URL of every back-office interface. */
+const TAB_URLS: Record<string, string> = {
+  'dashboard': '/dashboard',
+  'planner': '/planificateur',
+  'car-gains': '/gains-vehicule',
+  'vehicles': '/vehicules',
+  'maintenance': '/maintenance',
+  'clients': '/clients',
+  'agencies': '/agences',
+  'team': '/equipe',
+  'expenses': '/depenses',
+  'web-mgmt': '/website-management',
+  'web-orders': '/website-commandes',
+  'protection-services': '/protection-services',
+  'reservations': '/reservations',
+  'reports': '/rapports',
+  'config': '/configuration',
+};
+
 /** Route protégée : spinner pendant l'auth, redirection sinon, layout complet une fois connecté. */
 const ProtectedRoute: React.FC<DashboardLayoutProps> = (props) => {
   if (props.isAuthLoading) {
@@ -222,7 +258,19 @@ const ProtectedRoute: React.FC<DashboardLayoutProps> = (props) => {
     return <Navigate to="/login" replace />;
   }
 
-  return <DashboardLayout {...props} />;
+  // Interface not granted → send the worker to the first one he may open.
+  if (!hasPermission(props.user, props.activeTab, 'view')) {
+    const first = allowedTabs(props.user)[0];
+    if (first && first !== props.activeTab) {
+      return <Navigate to={TAB_URLS[first] || '/configuration'} replace />;
+    }
+  }
+
+  return (
+    <PermissionsProvider user={props.user}>
+      <DashboardLayout {...props} />
+    </PermissionsProvider>
+  );
 };
 
 export default function App() {
@@ -299,23 +347,7 @@ export default function App() {
   const handleTabChange = (tabId: string) => {
     setActiveTab(tabId);
 
-    const urlMap: Record<string, string> = {
-      'dashboard': '/dashboard',
-      'planner': '/planificateur',
-      'car-gains': '/gains-vehicule',
-      'vehicles': '/vehicules',
-      'maintenance': '/maintenance',
-      'clients': '/clients',
-      'agencies': '/agences',
-      'team': '/equipe',
-      'expenses': '/depenses',
-      'web-mgmt': '/website-management',
-      'web-orders': '/website-commandes',
-      'protection-services': '/protection-services',
-      'reservations': '/reservations',
-      'reports': '/rapports',
-      'config': '/configuration',
-    };
+    const urlMap = TAB_URLS;
 
     // Navigate with empty state to clear any previous location.state
     // This prevents pages like MaintenancePage from re-opening modals
@@ -336,6 +368,9 @@ export default function App() {
 
     const loadAlerts = async () => {
       try {
+        if (!hasPermission(user, 'dashboard', 'view') && !hasPermission(user, 'maintenance', 'view')) {
+          throw new Error('skip');
+        }
         const alerts = await DatabaseService.getMaintenanceAlerts();
         setMaintenanceAlertsCount(alerts.length);
       } catch (err) {
@@ -344,6 +379,7 @@ export default function App() {
       }
       // Commandes du site en attente d'acceptation (badge planificateur)
       try {
+        if (!hasPermission(user, 'web-orders', 'view')) throw new Error('skip');
         const orders = await DatabaseService.getWebsiteOrders();
         setWebOrdersCount(orders.filter(o => o.status === 'website_reservation').length);
       } catch (err) {
@@ -532,96 +568,39 @@ export default function App() {
   };
 
   const handleLogin = (userObj: User) => {
-    console.log('[Auth] ======= LOGIN HANDLER STARTED =======');
-    console.log('[Auth] User logged in:', { name: userObj.name, role: userObj.role, email: userObj.email });
-    console.log('[Auth] Current localStorage state:', {
-      has_token: !!localStorage.getItem('supabase.auth.token'),
-      token_preview: localStorage.getItem('supabase.auth.token')?.substring(0, 50) + '...'
-    });
     setUser(userObj);
-    // Add a delay before rendering dashboard to let Supabase settle
-    setTimeout(() => {
-      console.log('[Auth] 500ms delay complete, setting isAuthLoading to false');
-      setIsAuthLoading(false);
-    }, 500);
+    setIsAuthLoading(false);
   };
 
-  // Session restoration on app mount - use new session service
+  // Session restoration on app mount: Supabase keeps the session (admin or
+  // worker) in localStorage and refreshes it; we only re-read role/permissions.
   useEffect(() => {
-    if (authListenerInitialized.current) {
-      console.log('[Auth] Session restoration already initialized, skipping');
-      return;
-    }
-
+    if (authListenerInitialized.current) return;
     authListenerInitialized.current = true;
 
     const restoreSession = async () => {
-      console.log('\n[Auth] ======= SESSION RESTORATION STARTED =======');
-      const timestamp = new Date().toLocaleTimeString();
-      console.log(`[Auth] Timestamp: ${timestamp}`);
-
       try {
-        // Initialize session using new session service
-        const session = await sessionService.initializeSession();
-
-        if (!session) {
-          console.log('[Auth] === No valid session found ===');
-          setIsAuthLoading(false);
-          return;
-        }
-
-        // CRITICAL: Sync the restored session with Supabase Auth SDK
-        // This ensures Supabase queries work after page refresh
-        console.log('[Auth] === Syncing session with Supabase ===');
-        try {
-          await supabase.auth.setSession({
-            access_token: session.accessToken,
-            refresh_token: session.refreshToken || ''
-          });
-          console.log('[Auth] Supabase session synchronized');
-        } catch (syncError) {
-          console.warn('[Auth] Failed to sync with Supabase:', syncError);
-          // Continue anyway - local session is still valid
-        }
-
-        // Session restored from database/localStorage
-        console.log('[Auth] === Session restored successfully ===');
-        console.log('[Auth] User:', session.name, 'Role:', session.role);
-
-        const userObj: User = {
-          name: session.name,
-          email: session.email,
-          role: session.role as UserRole,
-          avatar: '' // Add avatar property
-        };
-
-        setUser(userObj);
-        console.log('[Auth] User state updated, ready to render dashboard');
-
-        // Give React time to process state update before marking loading complete
-        setTimeout(() => {
-          console.log('[Auth] Setting isAuthLoading to false');
-          setIsAuthLoading(false);
-        }, 100);
-
+        const restored = await AuthService.loadCurrentUser();
+        setUser(restored);
       } catch (error) {
         console.error('[Auth] Session restoration error:', error);
         setUser(null);
+      } finally {
         setIsAuthLoading(false);
       }
     };
 
     restoreSession();
 
-    return () => {
-      // No cleanup needed
-    };
+    // Signed out elsewhere (other tab, expired refresh token) → back to login.
+    const { data } = supabase.auth.onAuthStateChange((event: string) => {
+      if (event === 'SIGNED_OUT') setUser(null);
+    });
+    return () => data?.subscription?.unsubscribe();
   }, []);
 
   const handleLogout = async () => {
-    console.log('[Auth] Logout handler called');
-    await sessionService.invalidateSession();
-    await supabase.auth.signOut();
+    await AuthService.signOut();
     setUser(null);
     navigate('/login');
   };

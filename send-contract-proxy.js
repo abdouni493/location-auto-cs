@@ -16,8 +16,8 @@ app.use(cors());
 app.use(express.json());
 
 // Supabase configuration
-const SUPABASE_URL = 'https://xpnqyimmfxllquaccuoa.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwbnF5aW1tZnhsbHF1YWNjdW9hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM0MzEzNDQsImV4cCI6MjA5OTAwNzM0NH0.YZdJVzX154AhIJGImjtCYWYSGFc2RyC_40IHXrxSbPQ';
+const SUPABASE_URL = 'https://cbcnhbhqhzcaswzoxclu.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNiY25oYmhxaHpjYXN3em94Y2x1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxNzI0ODIsImV4cCI6MjExMjc0ODQ4Mn0.J_mx8z6Sms9yTzfx0_CB5viCCRyov4w8XZjs6wgJ-kc';
 
 // Proxy endpoint for sending contract emails
 app.post('/api/send-contract-email', async (req, res) => {

@@ -14,6 +14,7 @@ import {
 } from './ui';
 import { motion, AnimatePresence } from 'motion/react';
 import { DatabaseService } from '../services/DatabaseService';
+import { usePermissions } from '../permissions';
 
 interface EquipePageProps {
   lang: Language;
@@ -67,6 +68,7 @@ const INITIAL_WORKERS: Worker[] = [
 ];
 
 export const EquipePage: React.FC<EquipePageProps> = ({ lang }) => {
+  const { can, isAdmin } = usePermissions();
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +164,7 @@ export const EquipePage: React.FC<EquipePageProps> = ({ lang }) => {
           ) : undefined
         }
         actions={
+          can('team', 'create') ? (
           <Button
             variant="primary"
             icon={Plus}
@@ -172,6 +175,7 @@ export const EquipePage: React.FC<EquipePageProps> = ({ lang }) => {
           >
             {lang === 'fr' ? 'Ajouter' : 'إضافة'}
           </Button>
+          ) : undefined
         }
       />
 
@@ -224,15 +228,15 @@ export const EquipePage: React.FC<EquipePageProps> = ({ lang }) => {
                     index={index}
                     lang={lang}
                     onDetails={() => handleOpenModal(worker, 'details')}
-                    onPayment={() => handleOpenModal(worker, 'payment')}
-                    onAdvance={() => handleOpenModal(worker, 'advance')}
-                    onAbsence={() => handleOpenModal(worker, 'absence')}
+                    onPayment={can('team', 'payments') ? () => handleOpenModal(worker, 'payment') : undefined}
+                    onAdvance={can('team', 'payments') ? () => handleOpenModal(worker, 'advance') : undefined}
+                    onAbsence={can('team', 'payments') ? () => handleOpenModal(worker, 'absence') : undefined}
                     onHistory={() => handleOpenModal(worker, 'history')}
-                    onEdit={() => {
+                    onEdit={can('team', 'edit') && (isAdmin || worker.type !== 'admin') ? () => {
                       setEditingWorker(worker);
                       setIsModalOpen(true);
-                    }}
-                    onDelete={() => handleDeleteWorker(worker.id)}
+                    } : undefined}
+                    onDelete={can('team', 'delete') && (isAdmin || worker.type !== 'admin') ? () => handleDeleteWorker(worker.id) : undefined}
                   />
                 ))}
               </AnimatePresence>

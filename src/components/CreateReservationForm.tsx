@@ -21,7 +21,7 @@ import { ReservationsService } from '../services/ReservationsService';
 import { uploadInspectionImage } from '../services/uploadInspectionImage';
 import { ClientModal } from './ClientModal';
 import { SignaturePad } from './SignaturePad';
-import { supabase } from '../supabase';
+import { supabase, SUPABASE_URL } from '../supabase';
 
 interface CreateReservationFormProps {
   lang: Language;
@@ -1948,7 +1948,7 @@ export const Step3DepartureInspection: React.FC<{
               const resolveUrl = (u?: string) => {
                 if (!u) return u;
                 if (u.startsWith('http')) return u;
-                const base = import.meta.env.VITE_SUPABASE_URL || '';
+                const base = SUPABASE_URL;
                 if (!base) return u;
                 // If it's already a storage path
                 if (u.startsWith('/')) return `${base}${u}`;

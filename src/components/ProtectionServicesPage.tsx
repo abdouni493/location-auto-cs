@@ -6,6 +6,7 @@ import {
 import { Language, ProtectionAssurance, ProtectionAssuranceItem } from '../types';
 import { DatabaseService } from '../services/DatabaseService';
 
+import { usePermissions } from '../permissions';
 interface ProtectionServicesPageProps {
   lang: Language;
 }
@@ -23,6 +24,7 @@ const SERVICE_CATEGORIES = [
 ];
 
 export const ProtectionServicesPage: React.FC<ProtectionServicesPageProps> = ({ lang }) => {
+  const { can, isAdmin } = usePermissions();
   const [view, setView] = useState<ViewMode>('assurances');
 
   return (
@@ -81,6 +83,7 @@ export const ProtectionServicesPage: React.FC<ProtectionServicesPageProps> = ({ 
 // ════════════════════════════════════════════════════════════════════════════
 
 const AssurancesManager: React.FC<{ lang: Language }> = ({ lang }) => {
+  const { can } = usePermissions();
   const [assurances, setAssurances] = useState<ProtectionAssurance[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -120,9 +123,11 @@ const AssurancesManager: React.FC<{ lang: Language }> = ({ lang }) => {
         <p className="text-saas-text-muted text-sm font-bold">
           {assurances.length} {t(lang, 'forfait(s)', 'باقة')}
         </p>
-        <button onClick={() => { setEditing(null); setShowForm(true); }} className="btn-saas-primary">
+        {(can('protection-services','create')) && (
+<button onClick={() => { setEditing(null); setShowForm(true); }} className="btn-saas-primary">
           <Plus size={18} /> {t(lang, 'Nouvelle assurance', 'تأمين جديد')}
         </button>
+)}
       </div>
 
       {loading ? (
@@ -146,8 +151,8 @@ const AssurancesManager: React.FC<{ lang: Language }> = ({ lang }) => {
               key={a.id}
               lang={lang}
               assurance={a}
-              onEdit={() => { setEditing(a); setShowForm(true); }}
-              onDelete={() => setDeleteId(a.id)}
+              onEdit={!(can('protection-services','edit')) ? undefined : () => { setEditing(a); setShowForm(true); }}
+              onDelete={!(can('protection-services','delete')) ? undefined : () => setDeleteId(a.id)}
             />
           ))}
         </div>
@@ -181,8 +186,8 @@ const AssurancesManager: React.FC<{ lang: Language }> = ({ lang }) => {
 const AssuranceCard: React.FC<{
   lang: Language;
   assurance: ProtectionAssurance;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
 }> = ({ lang, assurance, onEdit, onDelete }) => (
   <motion.div
     initial={{ opacity: 0, y: 16 }}
@@ -234,16 +239,20 @@ const AssuranceCard: React.FC<{
     </div>
 
     <div className="flex gap-2 pt-4 border-t border-saas-border">
-      <button onClick={onEdit} className="btn-saas-outline flex-1 py-2 text-sm">
+      {(onEdit) && (
+<button onClick={onEdit} className="btn-saas-outline flex-1 py-2 text-sm">
         <Pencil size={15} /> {t(lang, 'Modifier', 'تعديل')}
       </button>
-      <button
+)}
+      {(onDelete) && (
+<button
         onClick={onDelete}
         className="px-3 py-2 rounded-xl bg-saas-danger-start/5 hover:bg-saas-danger-start hover:text-white text-saas-danger-start transition-all border border-saas-danger-start/10"
         title={t(lang, 'Supprimer', 'حذف')}
       >
         <Trash2 size={16} />
       </button>
+)}
     </div>
   </motion.div>
 );
@@ -471,6 +480,7 @@ const AssuranceFormModal: React.FC<{
 // ════════════════════════════════════════════════════════════════════════════
 
 const ServicesManager: React.FC<{ lang: Language }> = ({ lang }) => {
+  const { can } = usePermissions();
   const [services, setServices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -511,9 +521,11 @@ const ServicesManager: React.FC<{ lang: Language }> = ({ lang }) => {
         <p className="text-saas-text-muted text-sm font-bold">
           {services.length} {t(lang, 'service(s)', 'خدمة')}
         </p>
-        <button onClick={() => { setEditing(null); setShowForm(true); }} className="btn-saas-primary">
+        {(can('protection-services','create')) && (
+<button onClick={() => { setEditing(null); setShowForm(true); }} className="btn-saas-primary">
           <Plus size={18} /> {t(lang, 'Nouveau service', 'خدمة جديدة')}
         </button>
+)}
       </div>
 
       {loading ? (
@@ -554,16 +566,20 @@ const ServicesManager: React.FC<{ lang: Language }> = ({ lang }) => {
                   <p className="text-saas-text-muted text-xs leading-relaxed flex-1 mb-3">{s.description}</p>
                 )}
                 <div className="flex gap-2 pt-3 border-t border-saas-border mt-auto">
-                  <button onClick={() => { setEditing(s); setShowForm(true); }} className="btn-saas-outline flex-1 py-2 text-sm">
+                  {(can('protection-services','edit')) && (
+<button onClick={() => { setEditing(s); setShowForm(true); }} className="btn-saas-outline flex-1 py-2 text-sm">
                     <Pencil size={15} /> {t(lang, 'Modifier', 'تعديل')}
                   </button>
-                  <button
+)}
+                  {(can('protection-services','delete')) && (
+<button
                     onClick={() => setDeleteId(s.id)}
                     className="px-3 py-2 rounded-xl bg-saas-danger-start/5 hover:bg-saas-danger-start hover:text-white text-saas-danger-start transition-all border border-saas-danger-start/10"
                     title={t(lang, 'Supprimer', 'حذف')}
                   >
                     <Trash2 size={16} />
                   </button>
+)}
                 </div>
               </motion.div>
             );

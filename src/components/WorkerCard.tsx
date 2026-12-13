@@ -7,12 +7,12 @@ interface WorkerCardProps {
   index: number;
   lang: Language;
   onDetails: () => void;
-  onPayment: () => void;
-  onAdvance: () => void;
-  onAbsence: () => void;
+  onPayment?: () => void;
+  onAdvance?: () => void;
+  onAbsence?: () => void;
   onHistory: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
 }
 
 export const WorkerCard: React.FC<WorkerCardProps> = ({
@@ -72,12 +72,12 @@ export const WorkerCard: React.FC<WorkerCardProps> = ({
       <div className="p-6 space-y-3">
         <div className="flex gap-2 flex-wrap justify-center">
           <button onClick={onDetails} className="text-xs font-bold px-3 py-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">🔍 {{fr: 'Détails', ar: 'التفاصيل'}[lang]}</button>
-          <button onClick={onPayment} className="text-xs font-bold px-3 py-2 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors">💸 {{fr: 'Paiement', ar: 'الدفع'}[lang]}</button>
-          <button onClick={onAdvance} className="text-xs font-bold px-3 py-2 rounded-lg bg-purple-50 text-purple-600 hover:bg-purple-100 transition-colors">💳 {{fr: 'Avance', ar: 'سلفة'}[lang]}</button>
-          <button onClick={onAbsence} className="text-xs font-bold px-3 py-2 rounded-lg bg-orange-50 text-orange-600 hover:bg-orange-100 transition-colors">⚠️ {{fr: 'Absences', ar: 'الغيابات'}[lang]}</button>
+          {onPayment && (<button onClick={onPayment} className="text-xs font-bold px-3 py-2 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors">💸 {{fr: 'Paiement', ar: 'الدفع'}[lang]}</button>)}
+          {onAdvance && (<button onClick={onAdvance} className="text-xs font-bold px-3 py-2 rounded-lg bg-purple-50 text-purple-600 hover:bg-purple-100 transition-colors">💳 {{fr: 'Avance', ar: 'سلفة'}[lang]}</button>)}
+          {onAbsence && (<button onClick={onAbsence} className="text-xs font-bold px-3 py-2 rounded-lg bg-orange-50 text-orange-600 hover:bg-orange-100 transition-colors">⚠️ {{fr: 'Absences', ar: 'الغيابات'}[lang]}</button>)}
           <button onClick={onHistory} className="text-xs font-bold px-3 py-2 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">📜 {{fr: 'Historique', ar: 'السجل'}[lang]}</button>
-          <button onClick={onEdit} className="text-xs font-bold px-3 py-2 rounded-lg bg-cyan-50 text-cyan-600 hover:bg-cyan-100 transition-colors">✏️ {{fr: 'Modifier', ar: 'تعديل'}[lang]}</button>
-          <button onClick={onDelete} className="text-xs font-bold px-3 py-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors">🗑️ {{fr: 'Supprimer', ar: 'حذف'}[lang]}</button>
+          {onEdit && (<button onClick={onEdit} className="text-xs font-bold px-3 py-2 rounded-lg bg-cyan-50 text-cyan-600 hover:bg-cyan-100 transition-colors">✏️ {{fr: 'Modifier', ar: 'تعديل'}[lang]}</button>)}
+          {onDelete && (<button onClick={onDelete} className="text-xs font-bold px-3 py-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors">🗑️ {{fr: 'Supprimer', ar: 'حذف'}[lang]}</button>)}
         </div>
       </div>
     </motion.div>

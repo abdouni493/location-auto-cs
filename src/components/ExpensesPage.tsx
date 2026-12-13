@@ -14,12 +14,14 @@ import { getStoreExpenses, addStoreExpense, updateStoreExpense, deleteStoreExpen
 import { DatabaseService } from '../services/DatabaseService';
 import { getVidangeAlert, getAssuranceAlert, getControleAlert, getChaineAlert } from '../utils/vidangeAlerts';
 
+import { usePermissions } from '../permissions';
 interface ExpensesPageProps {
   lang: Language;
   cars: Car[];
 }
 
 export const ExpensesPage: React.FC<ExpensesPageProps> = ({ lang, cars }) => {
+  const { can, isAdmin } = usePermissions();
   const [expenseType, setExpenseType] = useState<'store' | 'vehicle'>('vehicle');
   const [storeExpenses, setStoreExpenses] = useState<StoreExpense[]>([]);
   const [vehicleExpenses, setVehicleExpenses] = useState<VehicleExpense[]>([]);
@@ -328,7 +330,8 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ lang, cars }) => {
           { fr: 'Magasin et entretien des véhicules', ar: 'المتجر وصيانة المركبات' }[lang]
         }
         actions={
-          <Button
+          ((can('expenses','create')) ? (
+<Button
             variant="primary"
             icon={Plus}
             onClick={() => {
@@ -338,6 +341,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ lang, cars }) => {
           >
             {{ fr: 'Ajouter une dépense', ar: 'إضافة نفقة' }[lang]}
           </Button>
+) : null)
         }
       />
 
@@ -405,11 +409,11 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ lang, cars }) => {
                   expense={expense}
                   index={index}
                   lang={lang}
-                  onEdit={() => {
+                  onEdit={!(can('expenses','edit')) ? undefined : () => {
                     setEditingExpense(expense);
                     setIsModalOpen(true);
                   }}
-                  onDelete={() => handleDeleteStoreExpense(expense.id)}
+                  onDelete={!(can('expenses','delete')) ? undefined : () => handleDeleteStoreExpense(expense.id)}
                 />
               ))}
             </AnimatePresence>
@@ -482,11 +486,11 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ lang, cars }) => {
                       car={car}
                       index={index}
                       lang={lang}
-                      onEdit={() => {
+                      onEdit={!(can('expenses','edit')) ? undefined : () => {
                         setEditingExpense(expense);
                         setIsModalOpen(true);
                       }}
-                      onDelete={() => handleDeleteVehicleExpense(expense.id)}
+                      onDelete={!(can('expenses','delete')) ? undefined : () => handleDeleteVehicleExpense(expense.id)}
                     />
                   );
                 })
@@ -521,7 +525,8 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ lang, cars }) => {
               : { fr: "Aucun frais de véhicule n'a encore été enregistré.", ar: 'لم يتم تسجيل أي رسوم للمركبات بعد.' }[lang]
           }
           action={
-            <Button
+            ((can('expenses','create')) ? (
+<Button
               variant="primary"
               icon={Plus}
               onClick={() => {
@@ -531,6 +536,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ lang, cars }) => {
             >
               {{ fr: 'Ajouter une dépense', ar: 'إضافة نفقة' }[lang]}
             </Button>
+) : null)
           }
         />
       )}

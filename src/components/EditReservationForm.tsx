@@ -9,6 +9,7 @@ import { Step1DatesLocations, Step2VehicleSelection, Step3DepartureInspection, S
 import { DatabaseService } from '../services/DatabaseService';
 import { ReservationsService } from '../services/ReservationsService';
 import { uploadInspectionImage } from '../services/uploadInspectionImage';
+import { SUPABASE_URL } from '../supabase';
 
 interface EditReservationFormProps {
   lang: Language;
@@ -1311,7 +1312,7 @@ const EditStep3DepartureInspection: React.FC<{
                     const resolveUrl = (u?: string) => {
                       if (!u) return u;
                       if (u.startsWith('http')) return u;
-                      const base = import.meta.env.VITE_SUPABASE_URL || '';
+                      const base = SUPABASE_URL;
                       if (!base) return u;
                       if (u.startsWith('/')) return `${base}${u}`;
                       if (u.includes('/storage/v1')) return `${base}${u}`;

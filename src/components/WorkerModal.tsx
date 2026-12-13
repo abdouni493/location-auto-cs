@@ -3,6 +3,16 @@ import { Worker, Language, PaymentType } from '../types';
 import { motion } from 'motion/react';
 import { X, Loader2 } from 'lucide-react';
 import { uploadWorkerProfilePhoto } from '../services/uploadWorkerImage';
+import { authErrorMessage } from '../services/AuthService';
+import {
+  ACTION_LABELS,
+  PERMISSION_INTERFACES,
+  PermissionAction,
+  Permissions,
+  allPermissions,
+  normalizePermissions,
+  usePermissions,
+} from '../permissions';
 
 interface WorkerModalProps {
   isOpen: boolean;
@@ -13,6 +23,9 @@ interface WorkerModalProps {
 }
 
 export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSave, worker, lang }) => {
+  // Only the admin decides what a worker can open and do.
+  const { isAdmin } = usePermissions();
+  const isEdit = !!worker;
   const [formData, setFormData] = useState<Partial<Worker>>({
     fullName: '',
     dateOfBirth: '',
@@ -25,6 +38,8 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
     baseSalary: 0,
     username: '',
     password: '',
+    permissions: {},
+    isActive: true,
   });
   const [paymentEnabled, setPaymentEnabled] = useState(!!worker?.baseSalary);
   const [uploading, setUploading] = useState(false);
@@ -34,7 +49,13 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
 
   useEffect(() => {
     if (worker) {
-      setFormData(worker);
+      // The password is never read back: empty = keep the current one.
+      setFormData({
+        ...worker,
+        password: '',
+        permissions: normalizePermissions(worker.permissions),
+        isActive: worker.isActive !== false,
+      });
       setPaymentEnabled(!!worker.baseSalary);
     } else {
       setFormData({
@@ -49,6 +70,8 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
         baseSalary: 0,
         username: '',
         password: '',
+        permissions: {},
+        isActive: true,
       });
       setPaymentEnabled(false);
     }
@@ -121,9 +144,9 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
     if (!formData.username?.trim()) {
       errors.push(lang === 'fr' ? 'Nom d\'utilisateur est requis' : 'اسم المستخدم مطلوب');
     }
-    if (!formData.password?.trim()) {
+    if (!isEdit && !formData.password?.trim()) {
       errors.push(lang === 'fr' ? 'Mot de passe est requis' : 'كلمة المرور مطلوبة');
-    } else if (formData.password.length < 6) {
+    } else if (formData.password && formData.password.length < 6) {
       errors.push(lang === 'fr' ? 'Mot de passe doit avoir au moins 6 caractères' : 'كلمة المرور يجب أن تكون على الأقل 6 أحرف');
     }
     if (paymentEnabled && (!formData.baseSalary || formData.baseSalary <= 0)) {
@@ -137,21 +160,22 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
 
     try {
       setSaving(true);
-      await onSave(formData);
+      const payload: Partial<Worker> = { ...formData };
+      if (!payload.password) delete payload.password;
+      if (!isAdmin) {
+        // Permissions / status are ignored by the database for non-admins.
+        delete payload.permissions;
+        delete payload.isActive;
+      }
+      await onSave(payload);
       // Success - modal will be closed by parent
     } catch (err: any) {
       console.error('Error saving worker:', err);
       let errorMsg = lang === 'fr' ? 'Erreur lors de l\'enregistrement du travailleur' : 'خطأ في حفظ العامل';
       
       // Handle specific Supabase Auth errors
-      if (err.message) {
-        if (err.message.includes('already registered')) {
-          errorMsg = lang === 'fr' ? 'Cet email est déjà utilisé' : 'هذا البريد الإلكتروني مستخدم بالفعل';
-        } else if (err.message.includes('Auth')) {
-          errorMsg = lang === 'fr' ? 'Erreur d\'authentification: ' + err.message : 'خطأ في المصادقة: ' + err.message;
-        } else {
-          errorMsg = err.message;
-        }
+      if (err?.message) {
+        errorMsg = authErrorMessage(err.message, lang);
       }
       setValidationError(errorMsg);
     } finally {
@@ -164,7 +188,7 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-white w-full max-w-md rounded-[2rem] shadow-2xl overflow-hidden flex flex-col border border-saas-border max-h-[90vh]"
+        className="bg-white w-full max-w-2xl rounded-[2rem] shadow-2xl overflow-hidden flex flex-col border border-saas-border max-h-[90vh]"
       >
         <div className="p-6 border-b border-saas-border flex items-center justify-between bg-linear-to-r from-saas-primary-start via-saas-primary-via to-saas-primary-end text-white">
           <div>
@@ -276,7 +300,9 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
           <div className="space-y-2">
             <label className="label-saas">👨‍💼 {{fr: 'Type de travailleur *', ar: 'نوع العامل *'}[lang]}</label>
             <select name="type" value={formData.type || 'worker'} onChange={handleChange} className="input-saas" required>
-              <option value="admin">{{fr: 'Admin', ar: 'مسؤول'}[lang]}</option>
+              {(isAdmin || formData.type === 'admin') && (
+                <option value="admin">{{fr: 'Admin', ar: 'مسؤول'}[lang]}</option>
+              )}
               <option value="worker">{{fr: 'Travailleur', ar: 'عامل'}[lang]}</option>
               <option value="driver">{{fr: 'Chauffeur', ar: 'سائق'}[lang]}</option>
             </select>
@@ -361,17 +387,42 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
 
           {/* Password */}
           <div className="space-y-2">
-            <label className="label-saas">🔒 {{fr: 'Mot de passe *', ar: 'كلمة المرور *'}[lang]}</label>
+            <label className="label-saas">
+              🔒 {isEdit
+                ? {fr: 'Nouveau mot de passe', ar: 'كلمة مرور جديدة'}[lang]
+                : {fr: 'Mot de passe *', ar: 'كلمة المرور *'}[lang]}
+            </label>
             <input
               type="password"
               name="password"
-              value={formData.password}
+              value={formData.password || ''}
               onChange={handleChange}
-              placeholder="••••••••"
+              placeholder={isEdit
+                ? {fr: 'Laisser vide pour ne pas changer', ar: 'اتركه فارغاً للإبقاء عليه'}[lang]
+                : '••••••••'}
               className="input-saas"
-              required
+              autoComplete="new-password"
+              required={!isEdit}
             />
+            <p className="text-xs text-saas-text-muted">
+              {{
+                fr: "Le compte de connexion (e-mail ou nom d'utilisateur + mot de passe) est créé dans Supabase Authentication.",
+                ar: 'يتم إنشاء حساب الدخول (البريد أو اسم المستخدم + كلمة المرور) في Supabase Authentication.',
+              }[lang]}
+            </p>
           </div>
+
+          {/* ── Accès & permissions (admin only) ── */}
+          {isAdmin && (
+            <PermissionsEditor
+              lang={lang}
+              isAdminType={formData.type === 'admin'}
+              value={normalizePermissions(formData.permissions)}
+              onChange={(permissions) => setFormData(prev => ({ ...prev, permissions }))}
+              isActive={formData.isActive !== false}
+              onActiveChange={(isActive) => setFormData(prev => ({ ...prev, isActive }))}
+            />
+          )}
         </form>
 
         {/* Actions */}
@@ -406,6 +457,137 @@ export const WorkerModal: React.FC<WorkerModalProps> = ({ isOpen, onClose, onSav
           </button>
         </div>
       </motion.div>
+    </div>
+  );
+};
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Permissions editor: which interfaces the worker can open and which action
+// buttons he can use inside each of them.
+// ─────────────────────────────────────────────────────────────────────────────
+interface PermissionsEditorProps {
+  lang: Language;
+  isAdminType: boolean;
+  value: Permissions;
+  onChange: (value: Permissions) => void;
+  isActive: boolean;
+  onActiveChange: (value: boolean) => void;
+}
+
+const PermissionsEditor: React.FC<PermissionsEditorProps> = ({
+  lang, isAdminType, value, onChange, isActive, onActiveChange,
+}) => {
+  const toggle = (ifaceId: string, action: PermissionAction) => {
+    const current = new Set(value[ifaceId] || []);
+    if (current.has(action)) {
+      current.delete(action);
+      // No access to the interface → none of its buttons either.
+      if (action === 'view') current.clear();
+    } else {
+      current.add(action);
+      // Any button requires being able to open the interface.
+      current.add('view');
+    }
+    const next = { ...value };
+    if (current.size) next[ifaceId] = Array.from(current);
+    else delete next[ifaceId];
+    onChange(next);
+  };
+
+  const toggleWholeInterface = (ifaceId: string, actions: PermissionAction[]) => {
+    const next = { ...value };
+    const full = (value[ifaceId] || []).length === actions.length;
+    if (full) delete next[ifaceId];
+    else next[ifaceId] = [...actions];
+    onChange(next);
+  };
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-saas-border p-4 bg-saas-bg">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <label className="label-saas !mb-0">
+          🛡️ {{ fr: 'Accès & permissions', ar: 'الصلاحيات' }[lang]}
+        </label>
+        <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
+          <input type="checkbox" checked={isActive} onChange={(e) => onActiveChange(e.target.checked)} />
+          {{ fr: 'Compte actif (peut se connecter)', ar: 'حساب نشط (يمكنه الدخول)' }[lang]}
+        </label>
+      </div>
+
+      {isAdminType ? (
+        <p className="text-sm text-saas-text-muted">
+          {{
+            fr: 'Un compte Admin a accès à toutes les interfaces et à toutes les actions.',
+            ar: 'حساب المدير لديه صلاحية الوصول إلى جميع الواجهات وجميع الإجراءات.',
+          }[lang]}
+        </p>
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <button type="button" className="btn-saas-outline px-3 py-1.5 text-xs" onClick={() => onChange(allPermissions())}>
+              {{ fr: 'Tout autoriser', ar: 'السماح بالكل' }[lang]}
+            </button>
+            <button type="button" className="btn-saas-outline px-3 py-1.5 text-xs" onClick={() => onChange({})}>
+              {{ fr: 'Tout retirer', ar: 'إزالة الكل' }[lang]}
+            </button>
+          </div>
+          <p className="text-xs text-saas-text-muted">
+            {{
+              fr: "Cochez les interfaces que l'employé peut ouvrir, puis les boutons qu'il peut utiliser dans chacune. Son profil et son mot de passe restent toujours modifiables.",
+              ar: 'حدد الواجهات التي يمكن للموظف فتحها، ثم الأزرار التي يمكنه استخدامها في كل منها.',
+            }[lang]}
+          </p>
+          <div className="space-y-2">
+            {PERMISSION_INTERFACES.map((iface) => {
+              const granted = value[iface.id] || [];
+              const canView = granted.includes('view');
+              return (
+                <div key={iface.id} className={`rounded-xl border p-3 bg-white ${canView ? 'border-saas-primary-via' : 'border-saas-border'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 font-bold text-sm cursor-pointer">
+                      <input type="checkbox" checked={canView} onChange={() => toggle(iface.id, 'view')} />
+                      {iface.label[lang]}
+                    </label>
+                    {iface.actions.length > 1 && (
+                      <button
+                        type="button"
+                        className="text-xs font-semibold text-saas-primary-via hover:underline"
+                        onClick={() => toggleWholeInterface(iface.id, iface.actions)}
+                      >
+                        {granted.length === iface.actions.length
+                          ? { fr: 'Aucun', ar: 'لا شيء' }[lang]
+                          : { fr: 'Tous', ar: 'الكل' }[lang]}
+                      </button>
+                    )}
+                  </div>
+                  {iface.actions.length > 1 && (
+                    <div className="mt-2 flex flex-wrap gap-2 ps-6">
+                      {iface.actions.filter((a) => a !== 'view').map((action) => {
+                        const on = granted.includes(action);
+                        return (
+                          <button
+                            key={action}
+                            type="button"
+                            onClick={() => toggle(iface.id, action)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                              on
+                                ? 'bg-saas-primary-via text-white border-saas-primary-via'
+                                : 'bg-white text-saas-text-muted border-saas-border'
+                            }`}
+                          >
+                            {on ? '✓ ' : ''}{ACTION_LABELS[action][lang]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 };

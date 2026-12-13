@@ -10,6 +10,7 @@ import { DEFAULT_EUR_RATE, dzdToEur, formatMoney } from '../utils/currency';
 import { SignaturePad } from './SignaturePad';
 import { getReservationDeliveryLines, deliveryLegLabel, isAgencyDeliveryService } from '../utils/agencyDelivery';
 
+import { usePermissions } from '../permissions';
 interface ReservationDetailsViewProps {
   lang: Language;
   reservation: ReservationDetails;
@@ -18,6 +19,9 @@ interface ReservationDetailsViewProps {
 }
 
 export const ReservationDetailsView: React.FC<ReservationDetailsViewProps> = ({ lang, reservation, onBack, onUpdate }) => {
+  const { can, isAdmin } = usePermissions();
+  // Shown from Contrats and from the Planner: either interface's permission counts.
+  const allow = (a: 'activate' | 'complete' | 'payments') => can('reservations', a) || can('planner', a);
   const [activeTab, setActiveTab] = useState<'overview' | 'inspections' | 'payments' | 'financial'>('overview');
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showActivationModal, setShowActivationModal] = useState(false);
@@ -150,7 +154,7 @@ export const ReservationDetailsView: React.FC<ReservationDetailsViewProps> = ({ 
 
           <div className="flex gap-2">
             {(reservation.status === 'confirmed' || reservation.status === 'accepted') && (
-              <button
+              allow('activate') && <button
                 onClick={handleActivate}
                 className="btn-saas-success"
               >
@@ -158,19 +162,21 @@ export const ReservationDetailsView: React.FC<ReservationDetailsViewProps> = ({ 
               </button>
             )}
             {reservation.status === 'active' && (
-              <button
+              allow('complete') && <button
                 onClick={handleComplete}
                 className="btn-saas-secondary"
               >
                 🏁 {lang === 'fr' ? 'Terminer' : 'إنهاء'}
               </button>
             )}
-            <button
+            {(allow('payments')) && (
+<button
               onClick={handleAddPayment}
               className="btn-saas-primary"
             >
               💳 {lang === 'fr' ? 'Régler Dette' : 'تسوية الدين'}
             </button>
+)}
           </div>
         </div>
       </div>
@@ -201,7 +207,7 @@ export const ReservationDetailsView: React.FC<ReservationDetailsViewProps> = ({ 
         <div className="p-6">
           {activeTab === 'overview' && <OverviewTab lang={lang} reservation={reservation} />}
           {activeTab === 'inspections' && <InspectionsTab lang={lang} reservation={reservation} />}
-          {activeTab === 'payments' && <PaymentsTab lang={lang} reservation={reservation} onAddPayment={handleAddPayment} onDeletePayment={handleDeletePayment} onPrintPayment={handlePrintPayment} />}
+          {activeTab === 'payments' && <PaymentsTab lang={lang} reservation={reservation} canManage={allow('payments')} onAddPayment={handleAddPayment} onDeletePayment={handleDeletePayment} onPrintPayment={handlePrintPayment} />}
           {activeTab === 'financial' && <FinancialTab lang={lang} reservation={reservation} />}
         </div>
       </div>
@@ -654,7 +660,7 @@ const InspectionsTab: React.FC<{ lang: Language; reservation: ReservationDetails
 );
 };
 // Payments Tab Component
-const PaymentsTab: React.FC<{ lang: Language; reservation: ReservationDetails; onAddPayment: () => void; onDeletePayment: (id: string) => void; onPrintPayment: (payment: Payment) => void }> = ({ lang, reservation, onAddPayment, onDeletePayment, onPrintPayment }) => {
+const PaymentsTab: React.FC<{ lang: Language; reservation: ReservationDetails; canManage?: boolean; onAddPayment: () => void; onDeletePayment: (id: string) => void; onPrintPayment: (payment: Payment) => void }> = ({ lang, reservation, canManage = true, onAddPayment, onDeletePayment, onPrintPayment }) => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
 
   // Include initial advance payment if not already in payments
@@ -775,13 +781,15 @@ const PaymentsTab: React.FC<{ lang: Language; reservation: ReservationDetails; o
           <h3 className="text-xl font-black text-saas-text-main">
             🧾 {lang === 'fr' ? 'Historique des Paiements' : 'سجل المدفوعات'}
           </h3>
-          <button
+          {(canManage) && (
+<button
             onClick={onAddPayment}
             className="btn-saas-primary"
           >
             <Plus className="w-4 h-4 inline mr-2" />
             {lang === 'fr' ? 'Ajouter Paiement' : 'إضافة دفعة'}
           </button>
+)}
         </div>
       </div>
       <div className="p-6">
@@ -814,7 +822,7 @@ const PaymentsTab: React.FC<{ lang: Language; reservation: ReservationDetails; o
                   >
                     <Printer className="w-4 h-4" />
                   </button>
-                  {payment.id !== 'initial' && (
+                  {canManage && payment.id !== 'initial' && (
                     <button
                       onClick={() => handleDeleteClick(payment.id)}
                       className="p-2 text-red-600 hover:text-red-800 transition-colors"

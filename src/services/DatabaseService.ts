@@ -748,6 +748,48 @@ export class DatabaseService {
   }
 
   // Workers
+  /** Row of `workers` (snake_case) → Worker (camelCase). */
+  private static mapDbWorker(worker: any): Worker {
+    return {
+      id: worker.id,
+      fullName: worker.full_name,
+      dateOfBirth: worker.date_of_birth,
+      phone: worker.phone,
+      email: worker.email,
+      address: worker.address,
+      profilePhoto: worker.profile_photo,
+      type: worker.type,
+      paymentType: worker.payment_type,
+      baseSalary: worker.base_salary,
+      username: worker.username,
+      permissions: worker.permissions || {},
+      isActive: worker.is_active !== false,
+      authUserId: worker.auth_user_id || undefined,
+      advances: worker.advances || [],
+      absences: worker.absences || [],
+      payments: worker.payments || [],
+      createdAt: worker.created_at,
+    };
+  }
+
+  /** Worker form → JSON payload of the admin_*_worker RPCs. */
+  private static toWorkerPayload(worker: Partial<Worker>): Record<string, unknown> {
+    const p: Record<string, unknown> = {};
+    if (worker.fullName !== undefined) p.full_name = worker.fullName;
+    if (worker.dateOfBirth !== undefined) p.date_of_birth = worker.dateOfBirth || '';
+    if (worker.phone !== undefined) p.phone = worker.phone;
+    if (worker.email !== undefined) p.email = worker.email;
+    if (worker.address !== undefined) p.address = worker.address;
+    if (worker.profilePhoto !== undefined) p.profile_photo = worker.profilePhoto || '';
+    if (worker.type !== undefined) p.type = worker.type;
+    if (worker.paymentType !== undefined) p.payment_type = worker.paymentType || '';
+    if (worker.baseSalary !== undefined) p.base_salary = worker.baseSalary ?? 0;
+    if (worker.username !== undefined) p.username = worker.username;
+    if (worker.permissions !== undefined) p.permissions = worker.permissions || {};
+    if (worker.isActive !== undefined) p.is_active = worker.isActive;
+    return p;
+  }
+
   static async getWorkers(): Promise<Worker[]> {
     const { data, error } = await supabase
       .from('workers')
@@ -760,132 +802,43 @@ export class DatabaseService {
       .order('created_at', { ascending: false });
 
     if (error) throw error;
-
-    // Map snake_case to camelCase
-    return (data || []).map(worker => ({
-      id: worker.id,
-      fullName: worker.full_name,
-      dateOfBirth: worker.date_of_birth,
-      phone: worker.phone,
-      email: worker.email,
-      address: worker.address,
-      profilePhoto: worker.profile_photo,
-      type: worker.type,
-      paymentType: worker.payment_type,
-      baseSalary: worker.base_salary,
-      username: worker.username,
-      password: worker.password,
-      advances: worker.advances || [],
-      absences: worker.absences || [],
-      payments: worker.payments || [],
-      createdAt: worker.created_at,
-    }));
+    return (data || []).map((w: any) => DatabaseService.mapDbWorker(w));
   }
 
+  /**
+   * Creates the worker AND his Supabase Authentication account (email +
+   * password) in one transaction — RPC admin_create_worker.
+   */
   static async createWorker(worker: Omit<Worker, 'id' | 'createdAt' | 'advances' | 'absences' | 'payments'>): Promise<Worker> {
-    // Create worker record in database with email and password
-    console.log('[DatabaseService] Creating worker:', worker.email);
-    
-    const dbWorker = {
-      full_name: worker.fullName,
-      date_of_birth: worker.dateOfBirth,
-      phone: worker.phone,
-      email: worker.email,
-      address: worker.address,
-      profile_photo: worker.profilePhoto,
-      type: worker.type,
-      payment_type: worker.paymentType,
-      base_salary: worker.baseSalary,
-      username: worker.username,
-      password: worker.password,
-    };
-
-    const { data, error } = await supabase
-      .from('workers')
-      .insert([dbWorker])
-      .select()
-      .single();
-
+    const { data, error } = await supabase.rpc('admin_create_worker', {
+      p_worker: DatabaseService.toWorkerPayload(worker),
+      p_password: worker.password || '',
+    });
     if (error) {
       console.error('[DatabaseService] Worker creation failed:', error);
-      throw error;
+      throw new Error(error.message);
     }
-
-    console.log('[DatabaseService] Worker created successfully:', data.id);
-
-    // Map back to camelCase for the return
-    return {
-      id: data.id,
-      fullName: data.full_name,
-      dateOfBirth: data.date_of_birth,
-      phone: data.phone,
-      email: data.email,
-      address: data.address,
-      profilePhoto: data.profile_photo,
-      type: data.type,
-      paymentType: data.payment_type,
-      baseSalary: data.base_salary,
-      username: data.username,
-      password: data.password,
-      advances: [],
-      absences: [],
-      payments: [],
-      createdAt: data.created_at,
-    };
+    return DatabaseService.mapDbWorker(data);
   }
 
+  /**
+   * Updates the worker and keeps his authentication account aligned (email,
+   * username, role; password only when a new one is typed).
+   */
   static async updateWorker(id: string, updates: Partial<Omit<Worker, 'advances' | 'absences' | 'payments'>>): Promise<Worker> {
-    // Map camelCase to snake_case for database
-    const dbUpdates: any = {};
-    if (updates.fullName !== undefined) dbUpdates.full_name = updates.fullName;
-    if (updates.dateOfBirth !== undefined) dbUpdates.date_of_birth = updates.dateOfBirth;
-    if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
-    if (updates.email !== undefined) dbUpdates.email = updates.email;
-    if (updates.address !== undefined) dbUpdates.address = updates.address;
-    if (updates.profilePhoto !== undefined) dbUpdates.profile_photo = updates.profilePhoto;
-    if (updates.type !== undefined) dbUpdates.type = updates.type;
-    if (updates.paymentType !== undefined) dbUpdates.payment_type = updates.paymentType;
-    if (updates.baseSalary !== undefined) dbUpdates.base_salary = updates.baseSalary;
-    if (updates.username !== undefined) dbUpdates.username = updates.username;
-    if (updates.password !== undefined) dbUpdates.password = updates.password;
-
-    const { data, error } = await supabase
-      .from('workers')
-      .update(dbUpdates)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    // Map back to camelCase for the return
-    return {
-      id: data.id,
-      fullName: data.full_name,
-      dateOfBirth: data.date_of_birth,
-      phone: data.phone,
-      email: data.email,
-      address: data.address,
-      profilePhoto: data.profile_photo,
-      type: data.type,
-      paymentType: data.payment_type,
-      baseSalary: data.base_salary,
-      username: data.username,
-      password: data.password,
-      advances: [],
-      absences: [],
-      payments: [],
-      createdAt: data.created_at,
-    };
+    const { data, error } = await supabase.rpc('admin_update_worker', {
+      p_id: id,
+      p_worker: DatabaseService.toWorkerPayload(updates),
+      p_password: updates.password ? updates.password : null,
+    });
+    if (error) throw new Error(error.message);
+    return DatabaseService.mapDbWorker(data);
   }
 
+  /** Deletes the worker and his authentication account. */
   static async deleteWorker(id: string): Promise<void> {
-    const { error } = await supabase
-      .from('workers')
-      .delete()
-      .eq('id', id);
-
-    if (error) throw error;
+    const { error } = await supabase.rpc('admin_delete_worker', { p_id: id });
+    if (error) throw new Error(error.message);
   }
 
   // Worker Advances
@@ -2102,7 +2055,7 @@ export class DatabaseService {
       paymentType: worker.payment_type,
       baseSalary: worker.base_salary,
       username: worker.username,
-      password: worker.password,
+
       advances: [],
       absences: [],
       payments: [],

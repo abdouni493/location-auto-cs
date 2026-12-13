@@ -9,6 +9,13 @@ export interface User {
   email: string;
   role: UserRole;
   avatar: string;
+  /** auth.users id of the logged-in account. */
+  id?: string;
+  /** workers.id when the account belongs to a team member. */
+  workerId?: string;
+  username?: string;
+  /** Interfaces / buttons granted by the admin (ignored for the admin). */
+  permissions?: Record<string, string[]>;
 }
 
 /**
@@ -231,9 +238,17 @@ export interface Worker {
   paymentType?: PaymentType;
   baseSalary: number;
 
-  // Login Credentials
+  // Login Credentials (the password lives only in Supabase Authentication;
+  // it is sent when creating the account or changing it, never read back)
   username: string;
-  password: string;
+  password?: string;
+
+  /** Interfaces / action buttons this worker may use. */
+  permissions?: Record<string, string[]>;
+  /** Disabled accounts cannot log in. */
+  isActive?: boolean;
+  /** Linked Supabase Authentication account. */
+  authUserId?: string;
 
   // Records
   advances: WorkerAdvance[];

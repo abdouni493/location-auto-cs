@@ -59,6 +59,7 @@ import {
 import { DatabaseService } from '../services/DatabaseService';
 import { supabase } from '../supabase';
 import { sessionService } from '../utils/sessionService';
+import { hasPermission } from '../permissions';
 import {
   PageHeader,
   Section,
@@ -83,7 +84,13 @@ interface ConfigPageProps {
 }
 
 export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
-  const [activeTab, setActiveTab] = useState<'general' | 'profile' | 'database'>('general');
+  // Agency-wide settings follow the "Paramètres de l'agence" permission;
+  // every account can always manage its own profile and password.
+  const showAgencyTabs = user.role === 'admin' || (user.permissions?.config?.length ?? 0) > 0;
+  const canEditAgency = hasPermission(user, 'config', 'edit');
+  const [activeTab, setActiveTab] = useState<'general' | 'profile' | 'database'>(
+    showAgencyTabs ? 'general' : 'profile'
+  );
   const [loading, setLoading] = useState(true);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -163,12 +170,12 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
         // passe, qu'on n'a pas ici — on part donc des valeurs de la session, et le
         // nom d'utilisateur reste vide jusqu'à ce qu'il le saisisse (la RPC de
         // mise à jour conserve l'existant quand un champ est laissé vide).
-        if (user.email && isAdmin) {
+        if (user.email) {
           try {
             const { data: profile, error } = await supabase
               .from('profiles')
               .select('*')
-              .eq('email', user.email)
+              .eq(user.id ? 'id' : 'email', user.id || user.email)
               .maybeSingle();
 
             if (!error && profile) {
@@ -215,6 +222,11 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
 
   const handleSaveAgencyInfo = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!canEditAgency) {
+      setNotification({ type: 'error', message: lang === 'fr' ? "Vous n'avez pas la permission de modifier les paramètres de l'agence." : 'ليست لديك صلاحية تعديل إعدادات الوكالة.' });
+      setTimeout(() => setNotification(null), 4000);
+      return;
+    }
     try {
       // Save to website settings
       await DatabaseService.updateWebsiteSettings({
@@ -526,7 +538,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
       try {
         // Un admin écrit dans le Storage sous le rôle `authenticated` : sa session
         // SDK doit être rétablie, sinon RLS rejette l'upload.
-        if (isAdmin) await sessionService.ensureSupabaseSession();
+        await sessionService.ensureSupabaseSession();
 
         // Upload to Supabase storage
         const fileExt = file.name.split('.').pop();
@@ -733,9 +745,10 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
 
   /* ── Onglets ───────────────────────────────────────────────────────────── */
   const tabs = [
-    { value: 'general' as const, label: { fr: 'Général', ar: 'عام' }[lang], icon: Building2 },
+    ...(showAgencyTabs ? [{ value: 'general' as const, label: { fr: 'Général', ar: 'عام' }[lang], icon: Building2 }] : []),
     { value: 'profile' as const, label: { fr: 'Profil & Sécurité', ar: 'الملف والأمان' }[lang], icon: ShieldCheck },
-    { value: 'database' as const, label: { fr: 'Base de données', ar: 'قاعدة البيانات' }[lang], icon: Database },
+    // Export / import of the whole database: admin only.
+    ...(isAdmin ? [{ value: 'database' as const, label: { fr: 'Base de données', ar: 'قاعدة البيانات' }[lang], icon: Database }] : []),
   ];
 
   return (
@@ -788,7 +801,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
           {/* ══════════════════════════════════════════════════════════════
               ONGLET GÉNÉRAL — identité de l'agence
               ══════════════════════════════════════════════════════════════ */}
-          {activeTab === 'general' && (
+          {activeTab === 'general' && showAgencyTabs && (
             <motion.div
               key="general"
               variants={pageVariants}
@@ -801,6 +814,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
                 icon={Building2}
               >
                 <form className="p-5 space-y-5" onSubmit={handleSaveAgencyInfo}>
+                  <fieldset disabled={!canEditAgency} className="contents">
                   {/* Identité — ce qui s'imprime en tête des contrats. */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <Field
@@ -953,6 +967,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
                       {{ fr: 'Enregistrer les modifications', ar: 'حفظ التغييرات' }[lang]}
                     </Button>
                   </div>
+                  </fieldset>
                 </form>
               </Section>
             </motion.div>
@@ -1177,7 +1192,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
               ONGLET BASE DE DONNÉES — deux blocs teintés : vert on sort,
               bleu on rentre. La couleur dit le sens avant le libellé.
               ══════════════════════════════════════════════════════════════ */}
-          {activeTab === 'database' && (
+          {activeTab === 'database' && isAdmin && (
             <motion.div
               key="database"
               variants={pageVariants}

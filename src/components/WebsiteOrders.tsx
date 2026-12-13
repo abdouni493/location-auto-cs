@@ -15,6 +15,7 @@ import { ReservationsService } from '../services/ReservationsService';
 import { getReservationDeliveryLines, deliveryLegLabel, isAgencyDeliveryService } from '../utils/agencyDelivery';
 import { DEFAULT_EUR_RATE, dzdToEur, formatMoney } from '../utils/currency';
 
+import { usePermissions } from '../permissions';
 interface WebsiteOrdersProps {
   lang: Language;
   /** Appelé après acceptation / annulation / suppression d'une commande,
@@ -58,6 +59,7 @@ const statusBadge = (status: string, lang: Language): { className: string; label
 };
 
 export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChanged }) => {
+  const { can, isAdmin } = usePermissions();
   const [orders, setOrders] = useState<WebsiteOrder[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   // Par défaut : les commandes qui attendent une décision de l'agence.
@@ -390,7 +392,8 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                   <span className="text-[8px] uppercase font-bold">{lang === 'fr' ? 'Détails' : 'تفاصيل'}</span>
                 </button>
 
-                <button
+                {(can('web-orders','accept')) && (
+<button
                   onClick={() => handleConfirmOrder(order.id)}
                   disabled={order.status !== 'website_reservation' || isProcessing === order.id}
                   className={`p-2.5 rounded-xl transition-all flex flex-col items-center gap-1 border ${
@@ -409,8 +412,10 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                     </>
                   )}
                 </button>
+)}
 
-                <button
+                {(can('web-orders','accept')) && (
+<button
                   onClick={() => handleCancelOrder(order.id)}
                   disabled={order.status !== 'website_reservation' || isProcessing === order.id}
                   className={`p-2.5 rounded-xl transition-all flex flex-col items-center gap-1 border ${
@@ -429,10 +434,12 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                     </>
                   )}
                 </button>
+)}
 
                 {/* Une commande acceptée ou terminée est une réservation à part entière :
                     la supprimer d'ici effacerait son historique et sa comptabilité. */}
-                <button
+                {(can('web-orders','delete')) && (
+<button
                   onClick={() => handleDeleteOrder(order.id)}
                   disabled={!isDeletable(order.status) || isProcessing === order.id}
                   className="p-2.5 rounded-xl bg-saas-danger-start/5 hover:bg-saas-danger-start hover:text-white text-saas-danger-start transition-all hover:scale-105 flex flex-col items-center gap-1 border border-saas-danger-start/10 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-saas-danger-start/5 disabled:hover:text-saas-danger-start disabled:hover:scale-100"
@@ -442,6 +449,7 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
                 >
                   <span className="text-lg">🗑️</span>
                 </button>
+)}
               </div>
             </div>
           </motion.div>

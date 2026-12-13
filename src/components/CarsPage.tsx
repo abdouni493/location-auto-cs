@@ -27,6 +27,7 @@ import { addVehicleExpense, getVehicleExpenses } from '../services/expenseServic
 import { ReservationsService } from '../services/ReservationsService';
 import { DatabaseService } from '../services/DatabaseService';
 
+import { usePermissions } from '../permissions';
 interface CarsPageProps {
   lang: Language;
   isAuthLoading?: boolean;
@@ -34,6 +35,7 @@ interface CarsPageProps {
 }
 
 export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false, user = null }) => {
+  const { can, isAdmin } = usePermissions();
   const [cars, setCars] = useState<Car[]>([]);
   const [reservations, setReservations] = useState<ReservationDetails[]>([]);
 
@@ -529,9 +531,11 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
             >
               {lang === 'fr' ? 'Taux de change' : 'سعر الصرف'}
             </Button>
-            <Button variant="primary" icon={Plus} onClick={handleAddCar}>
+            {(can('vehicles','create')) && (
+<Button variant="primary" icon={Plus} onClick={handleAddCar}>
               {lang === 'fr' ? 'Nouveau véhicule' : 'مركبة جديدة'}
             </Button>
+)}
           </>
         }
       />
@@ -596,14 +600,14 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
                 key={car.id}
                 car={car}
                 lang={lang}
-                onDelete={handleDeleteCar}
-                onEdit={handleEditCar}
+                onDelete={!(can('vehicles','delete')) ? undefined : handleDeleteCar}
+                onEdit={!(can('vehicles','edit')) ? undefined : handleEditCar}
                 onViewDetails={handleViewDetails}
                 onHistory={handleHistory}
-                onExpenses={handleExpenses}
+                onExpenses={!(can('vehicles','edit')) ? undefined : handleExpenses}
                 onReports={handleReports}
-                onStatusChange={handleStatusChange}
-                onEditCommission={isConsignmentCar(car) ? handleEditCommission : undefined}
+                onStatusChange={!(can('vehicles','edit')) ? undefined : handleStatusChange}
+                onEditCommission={!(can('vehicles','edit')) ? undefined : isConsignmentCar(car) ? handleEditCommission : undefined}
                 activeReservationInfo={getActiveReservationInfo(car.id)}
               />
             ))}
@@ -625,7 +629,7 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
         isOpen={isCarModalOpen}
         onClose={() => setIsCarModalOpen(false)}
         onSave={handleSaveCar}
-        onDelete={handleDeleteCar}
+        onDelete={!(can('vehicles','delete')) ? undefined : handleDeleteCar}
         car={selectedCar || undefined}
         lang={lang}
       />

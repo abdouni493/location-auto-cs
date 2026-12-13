@@ -4,11 +4,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   Mail, Lock, UserIcon, Eye, EyeOff, Globe, LogIn, ShieldPlus, ArrowLeft, AlertCircle,
 } from 'lucide-react';
-import { supabase } from '../supabase';
-import { Language, UserRole, User } from '../types';
+import { Language, User } from '../types';
 import { TRANSLATIONS } from '../constants';
 import { DatabaseService } from '../services/DatabaseService';
-import { sessionService } from '../utils/sessionService';
+import { AuthService, authErrorMessage } from '../services/AuthService';
 import { BrandMark } from './BrandMark';
 import {
   Button, Field, Notice, easeEnter, springSoft, staggerContainer, staggerItem,
@@ -18,10 +17,6 @@ interface LoginProps {
   lang: Language;
   // now emit full user object once authenticated
   onLogin: (user: User) => void;
-}
-
-interface AdminCount {
-  count: number;
 }
 
 interface AgencyBranding {
@@ -38,7 +33,9 @@ export const Login: React.FC<LoginProps> = ({ lang, onLogin }) => {
   const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [isSigningUp, setIsSigningUp] = useState(false);
-  const [adminExists, setAdminExists] = useState(false);
+  // null while the database has not answered yet: the button stays hidden.
+  const [adminExists, setAdminExists] = useState<boolean | null>(null);
+  const [setupError, setSetupError] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -49,25 +46,20 @@ export const Login: React.FC<LoginProps> = ({ lang, onLogin }) => {
   });
 
   useEffect(() => {
+    // The "Create admin account" button is driven ONLY by the database:
+    // it shows while no admin exists and disappears for good once one does.
     const checkAdmin = async () => {
-      // if we stored a flag locally, skip the network request
-      if (localStorage.getItem('signupDone')) {
-        setAdminExists(true);
+      const { exists, error } = await AuthService.adminExists();
+      if (exists === null) {
+        console.warn('[Login] admin_exists failed:', error);
+        setSetupError(authErrorMessage(error, lang));
+        setAdminExists(true); // unknown → keep the button hidden
+        return;
       }
-      
-      try {
-        const { data, error } = await supabase
-          .from('admin_count')
-          .select('count')
-          .single();
-        if (data && (data as any).count > 0) {
-          setAdminExists(true);
-        }
-      } catch (err) {
-        console.warn('Error checking admin:', err);
-      }
+      setSetupError('');
+      setAdminExists(exists);
     };
-    
+
     const loadAgencyBranding = async () => {
       try {
         const settings = await DatabaseService.getWebsiteSettings();
@@ -82,269 +74,72 @@ export const Login: React.FC<LoginProps> = ({ lang, onLogin }) => {
         console.warn('Error loading agency branding:', err);
       }
     };
-    
+
     checkAdmin();
     loadAgencyBranding();
   }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    const timestamp = new Date().toLocaleTimeString();
-    console.log(`\n[Login] ======= LOGIN/SIGNUP ATTEMPT STARTED at ${timestamp} =======`);
-    
-    // Prevent double submissions
-    if (isSubmitting) {
-      console.log('[Login] Form already submitting, ignoring duplicate submission');
-      return;
-    }
-    
+    if (isSubmitting) return;
+
     setErrorMessage('');
     setIsSubmitting(true);
 
     try {
-      // SIGNUP FLOW - Always use Supabase Auth
+      // ── Create the first admin (button visible only while no admin exists)
       if (isSigningUp) {
-        console.log('[Login] === SIGNUP MODE ===');
-        console.log('[Login] Attempting Supabase signup...');
-        // Validate the admin fields (name + username + email + password)
         if (!name.trim() || !username.trim() || !email.trim() || !password) {
           setErrorMessage(lang === 'fr'
             ? 'Veuillez remplir le nom, le nom d\'utilisateur, l\'email et le mot de passe.'
             : 'يرجى إدخال الاسم واسم المستخدم والبريد الإلكتروني وكلمة المرور.');
-          setIsSubmitting(false);
+          return;
+        }
+        if (!email.includes('@')) {
+          setErrorMessage(authErrorMessage('INVALID_EMAIL', lang));
+          return;
+        }
+        if (password.length < 6) {
+          setErrorMessage(authErrorMessage('PASSWORD_TOO_SHORT', lang));
           return;
         }
 
-        // create new admin user and profile — store name/username/role in auth
-        // user_metadata so the account in the Supabase Authentication interface
-        // stays aligned with this admin (email + password + profile info).
-        const { data: signData, error: signError } = await supabase.auth.signUp(
-          {
-            email,
-            password,
-            options: {
-              data: {
-                full_name: name,
-                username,
-                role: 'admin',
-              },
-            },
-          }
-        );
-        if (signError) {
-          console.log('[Login] Signup error:', signError.message);
-          setErrorMessage(signError.message);
-          setIsSubmitting(false);
-          return;
-        }
+        const admin = await AuthService.createFirstAdmin({ email, password, fullName: name, username });
 
-        // insert into profiles table for role tracking
-        if (signData?.user) {
-          const { error: profileError } = await supabase
-            .from('profiles')
-            .insert({ id: signData.user.id, full_name: name, username, email, role: 'admin' });
-          if (profileError) {
-            console.error('Profile insert error:', profileError);
-          }
-        }
-
-        // mark signup done so form disappears permanently
-        localStorage.setItem('signupDone', 'true');
+        // The admin now exists: the creation button is gone for good.
         setAdminExists(true);
-
-        // automatically sign in the user
-        const { data: loginData, error: loginError } = await supabase.auth.signInWithPassword(
-          { email, password }
-        );
-        if (loginError) {
-          console.log('[Login] Auto-signin after signup error:', loginError.message);
-          setErrorMessage(loginError.message);
-          setIsSubmitting(false);
-          return;
-        }
-        if (loginData.session) {
-          const u = loginData.user;
-          const role = (u.user_metadata?.role as UserRole) || 'admin';
-          const displayName = (u.user_metadata?.full_name as string) || (u.user_metadata?.username as string) || name || u.email || '';
-
-          console.log('[Login] === SIGNUP SUCCESSFUL ===');
-          console.log('[Login] Signup user:', { name: displayName, email: u.email, role });
-          console.log('[Login] Session token length:', loginData.session.access_token.length);
-          console.log('[Login] localStorage after signup:', {
-            has_token: !!localStorage.getItem('supabase.auth.token'),
-            has_signup_done: !!localStorage.getItem('signupDone')
-          });
-          
-          // Save session
-          await sessionService.createSession(
-            loginData.session.access_token,
-            loginData.session.refresh_token,
-            loginData.session.expires_at || Math.floor(Date.now() / 1000) + 3600,
-            u.id,
-            u.email || '',
-            role,
-            displayName
-          );
-
-          // CRITICAL: Clear all SDK session data to prevent auto-refresh
-          console.log('[Login] Clearing SDK session data to prevent auto-refresh...');
-          localStorage.removeItem('supabase.auth.token');
-          sessionStorage.clear();
-
-          // Clear form
-          setEmail('');
-          setPassword('');
-          setUsername('');
-          setName('');
-          setIsSigningUp(false);
-
-          console.log('[Login] Calling onLogin callback...');
-          onLogin({ name: displayName, email: u.email || '', role, avatar: '' });
-        }
-        setIsSubmitting(false);
+        setIsSigningUp(false);
+        setEmail('');
+        setPassword('');
+        setUsername('');
+        setName('');
+        onLogin(admin);
         return;
       }
 
-      // LOGIN FLOW - Determine auth method based on input format
+      // ── Login (admin and workers): email or username + password
       const credential = email.trim();
-      const isEmailInput = credential.includes('@');
-
       if (!credential || !password) {
-        console.log('[Login] Missing credentials - email:', !!credential, 'password:', !!password);
-        setErrorMessage(lang === 'fr' 
-          ? 'Veuillez entrer vos identifiants.' 
+        setErrorMessage(lang === 'fr'
+          ? 'Veuillez entrer vos identifiants.'
           : 'الرجاء إدخال بيانات الدخول.');
-        setIsSubmitting(false);
         return;
       }
 
-      // LOGIN FLOW - All users (admin and workers) use Supabase Auth with email
-      // Users must provide email and password to login
-      console.log('[Login] === AUTHENTICATION ATTEMPT ===');
-      console.log('[Login] Credentials provided - email format:', isEmailInput);
-      
-      try {
-        // For email input: try Supabase Auth first, then fall back to worker RPC
-        if (isEmailInput) {
-          console.log('[Login] Email authentication for:', credential);
-          
-          // Try Supabase Auth first (for admin accounts)
-          const result = await supabase.auth.signInWithPassword({
-            email: credential,
-            password
-          });
-          
-          if (result.error) {
-            console.log('[Login] Supabase Auth failed:', result.error.message);
-            // If Supabase Auth fails, try worker RPC login
-            console.log('[Login] Trying worker login via RPC...');
-            
-            const { data: loginResult, error: rpcError } = await supabase.rpc('login_worker', {
-              p_email_or_username: credential,
-              p_password: password
-            });
-
-            if (rpcError || !loginResult?.success) {
-              console.log('[Login] Worker login also failed:', rpcError?.message || loginResult?.error);
-              setErrorMessage(lang === 'fr' 
-                ? 'Email ou mot de passe incorrect.' 
-                : 'البريد الإلكتروني أو كلمة المرور غير صحيحة.');
-              setIsSubmitting(false);
-              return;
-            }
-
-            // Worker RPC login successful
-            const worker = loginResult.worker;
-            const workerRole = (worker.type as UserRole) || 'worker';
-            
-            console.log('[Login] === WORKER LOGIN SUCCESSFUL ===');
-            console.log('[Login] Worker authenticated:', { name: worker.full_name, email: worker.email, role: workerRole });
-            
-            // Save worker session to database
-            const sessionResult = await sessionService.createSession(
-              `worker_token_${Date.now()}`,
-              undefined,
-              Math.floor(Date.now() / 1000) + (24 * 60 * 60),
-              worker.id || `worker_${Date.now()}`,
-              worker.email || '',
-              workerRole,
-              worker.full_name
-            );
-            
-            console.log('[Login] Session saved:', !!sessionResult);
-            
-            // Clear form
-            setEmail('');
-            setPassword('');
-            setUsername('');
-            
-            console.log('[Login] Calling onLogin callback...');
-            onLogin({
-              name: worker.full_name,
-              email: worker.email || '',
-              role: workerRole,
-              avatar: worker.profile_photo || ''
-            });
-            return;
-          }
-
-          if (result.data?.session) {
-            const u = result.data.user;
-            const role = (u.user_metadata?.role as UserRole) || 'admin';
-            const name = (u.user_metadata?.username as string) || u.user_metadata?.full_name || u.email || '';
-            
-            console.log('[Login] === ADMIN LOGIN SUCCESSFUL ===');
-            console.log('[Login] Admin authenticated:', { name, email: u.email, role });
-            
-            // Save session to database using new session service
-            console.log('[Login] Saving session to database...');
-            await sessionService.createSession(
-              result.data.session.access_token,
-              result.data.session.refresh_token,
-              result.data.session.expires_at || Math.floor(Date.now() / 1000) + 3600,
-              u.id,
-              u.email || '',
-              role,
-              name
-            );
-            
-            // CRITICAL: Clear all SDK session data to prevent auto-refresh
-            console.log('[Login] Clearing SDK session data to prevent auto-refresh...');
-            localStorage.removeItem('supabase.auth.token');
-            sessionStorage.clear();
-            
-            // Clear form
-            setEmail('');
-            setPassword('');
-            setUsername('');
-            
-            console.log('[Login] Calling onLogin callback...');
-            onLogin({ name, email: u.email || '', role, avatar: '' });
-            return;
-          }
-        } else {
-          // For non-email input (username): show error message
-          console.log('[Login] Username-based login no longer supported. Please use email.');
-          setErrorMessage(lang === 'fr' 
-            ? 'Veuillez utiliser votre email pour vous connecter.' 
-            : 'يرجى استخدام بريدك الإلكتروني للدخول.');
-          setIsSubmitting(false);
-          return;
-        }
-      } catch (error) {
-        console.log('[Login] Authentication exception:', error);
-        setErrorMessage(lang === 'fr' 
-          ? 'Une erreur est survenue lors de la connexion.' 
-          : 'حدث خطأ أثناء تسجيل الدخول.');
-        setIsSubmitting(false);
-        return;
+      const loggedUser = await AuthService.signIn(credential, password);
+      setEmail('');
+      setPassword('');
+      onLogin(loggedUser);
+    } catch (error: any) {
+      console.warn('[Login] failed:', error?.message);
+      const msg = error?.message || '';
+      // An admin created meanwhile (another browser): hide the button.
+      if (msg.includes('ADMIN_ALREADY_EXISTS')) {
+        setAdminExists(true);
+        setIsSigningUp(false);
       }
-    } catch (error) {
-      console.log('[Login] === UNEXPECTED ERROR ===');
-      console.log('[Login] Error:', error);
-      setErrorMessage(lang === 'fr' 
-        ? 'Une erreur est survenue lors de la connexion.' 
-        : 'حدث خطأ أثناء تسجيل الدخول.');
+      setErrorMessage(authErrorMessage(msg, lang));
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -507,8 +302,14 @@ export const Login: React.FC<LoginProps> = ({ lang, onLogin }) => {
             {lang === 'fr' ? 'Voir le site web' : 'مشاهدة الموقع الإلكتروني'}
           </Button>
 
-          {/* Création du compte admin — disparaît dès qu'un admin existe. */}
-          {!adminExists && !isSigningUp && (
+          {/* Base non initialisée : on le dit au lieu d'un bouton qui échouerait. */}
+          {setupError && !isSigningUp && (
+            <Notice tone="error" icon={AlertCircle}>{setupError}</Notice>
+          )}
+
+          {/* Création du compte admin — visible uniquement tant qu'aucun admin
+              n'existe en base ; disparaît dès que le compte est créé. */}
+          {adminExists === false && !isSigningUp && (
             <div className="space-y-1.5 text-center">
               <Button
                 variant="secondary"

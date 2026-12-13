@@ -10,11 +10,13 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { DatabaseService } from '../services/DatabaseService';
 
+import { usePermissions } from '../permissions';
 interface AgenciesPageProps {
   lang: Language;
 }
 
 export const AgenciesPage: React.FC<AgenciesPageProps> = ({ lang }) => {
+  const { can, isAdmin } = usePermissions();
   const [agencies, setAgencies] = useState<Agency[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -104,9 +106,11 @@ export const AgenciesPage: React.FC<AgenciesPageProps> = ({ lang }) => {
           ) : undefined
         }
         actions={
-          <Button variant="primary" icon={Plus} onClick={handleAddAgency}>
+          ((can('agencies','create')) ? (
+<Button variant="primary" icon={Plus} onClick={handleAddAgency}>
             {lang === 'fr' ? 'Nouvelle agence' : 'وكالة جديدة'}
           </Button>
+) : null)
         }
       />
 
@@ -134,8 +138,8 @@ export const AgenciesPage: React.FC<AgenciesPageProps> = ({ lang }) => {
                 key={agency.id}
                 agency={agency}
                 lang={lang}
-                onEdit={() => handleEditAgency(agency)}
-                onDelete={() => handleDeleteClick(agency.id)}
+                onEdit={!(can('agencies','edit')) ? undefined : () => handleEditAgency(agency)}
+                onDelete={!(can('agencies','delete')) ? undefined : () => handleDeleteClick(agency.id)}
               />
             ))
           ) : (
@@ -149,9 +153,11 @@ export const AgenciesPage: React.FC<AgenciesPageProps> = ({ lang }) => {
                     : 'لا توجد وكالة تطابق هذا البحث.'
                 }
                 action={
-                  <Button variant="primary" icon={Plus} onClick={handleAddAgency}>
+                  ((can('agencies','create')) ? (
+<Button variant="primary" icon={Plus} onClick={handleAddAgency}>
                     {lang === 'fr' ? 'Nouvelle agence' : 'وكالة جديدة'}
                   </Button>
+) : null)
                 }
               />
             </div>

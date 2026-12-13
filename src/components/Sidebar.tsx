@@ -47,6 +47,8 @@ interface SidebarProps {
   setActiveTab: (tab: string) => void;
   alertsCount?: number;
   webOrdersCount?: number;
+  /** Interfaces the logged-in account may open; undefined = all. */
+  allowedTabs?: string[];
 }
 
 /** Largeur de la barre. Partagée avec App.tsx via la marge du contenu. */
@@ -61,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setActiveTab,
   alertsCount = 0,
   webOrdersCount = 0,
+  allowedTabs,
 }) => {
   const isRtl = lang === 'ar';
   const [agencyData, setAgencyData] = useState({
@@ -100,9 +103,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     () =>
       SIDEBAR_GROUPS.map((group) => ({
         ...group,
-        items: SIDEBAR_ITEMS.filter((item) => item.group === group.id),
+        items: SIDEBAR_ITEMS.filter(
+          (item) => item.group === group.id && (!allowedTabs || allowedTabs.includes(item.id))
+        ),
       })).filter((group) => group.items.length > 0),
-    []
+    [allowedTabs?.join('|')]
   );
 
   /** Compteur à afficher à droite d'une entrée, s'il y en a un. */

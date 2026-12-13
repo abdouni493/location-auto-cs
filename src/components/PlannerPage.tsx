@@ -35,6 +35,7 @@ import {
   springSoft, springSnappy, easeEnter,
 } from './ui';
 
+import { usePermissions } from '../permissions';
 /**
  * Force a phone number (or any latin/number string) to render strictly left-to-right,
  * even inside an RTL (Arabic) document, so it prints in the same order as the French layout.
@@ -110,6 +111,7 @@ interface PlannerPageProps {
 }
 
 export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = false, user = null }) => {
+  const { can, isAdmin } = usePermissions();
   const location = useLocation();
   const navigate = useNavigate();
   const [currentView, setCurrentView] = useState<'list' | 'calendar' | 'create' | 'details' | 'edit' | 'web-orders'>('list');
@@ -282,7 +284,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
       ) {
         const ri = (updatedReservation as any).returnInspection;
                 await supabase
-          .from('inspections')
+          .from('vehicle_inspections')
           .delete()
           .eq('reservation_id', updatedReservation.id)
           .eq('type', 'return');
@@ -698,9 +700,11 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                 { value: 'calendar', label: lang === 'fr' ? 'Calendrier' : 'التقويم', icon: CalendarDays },
               ]}
             />
-            <Button variant="primary" icon={Plus} onClick={() => setCurrentView('create')}>
+            {(can('planner','create')) && (
+<Button variant="primary" icon={Plus} onClick={() => setCurrentView('create')}>
               {lang === 'fr' ? 'Nouvelle Réservation' : 'حجز جديد'}
             </Button>
+)}
           </>
         }
       />
@@ -1169,19 +1173,23 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                 >
                   <Eye className="w-4 h-4" /> {lang === 'fr' ? 'Détails' : 'التفاصيل'}
                 </button>
-                <button
+                {(can('planner','edit')) && (
+<button
                   onClick={() => handleEdit(reservation)}
                   className="flex-1 flex items-center justify-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold text-sm py-2.5 px-3 rounded-xl border border-amber-100 transition-colors"
                 >
                   <Edit className="w-4 h-4" /> {lang === 'fr' ? 'Modifier' : 'تعديل'}
                 </button>
-                <button
+)}
+                {(can('planner','delete')) && (
+<button
                   onClick={() => handleDelete(reservation)}
                   className="flex items-center justify-center bg-red-50 hover:bg-red-100 text-red-600 font-bold py-2.5 px-3 rounded-xl border border-red-100 transition-colors"
                   title={lang === 'fr' ? 'Supprimer' : 'حذف'}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+)}
               </div>
 
               {/* Special Actions Row */}
@@ -1193,7 +1201,8 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                   l'assistant au lieu de la seule check-list.
                 */}
                 {(reservation.status === 'pending' || reservation.status === 'accepted') && (
-                  <button
+                  ((can('planner','activate')) ? (
+<button
                     onClick={() => {
                       setSelectedReservation({ ...reservation });
                       setShowInspectionMode(true);
@@ -1203,60 +1212,72 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                   >
                     📋 {lang === 'fr' ? 'Inspection' : 'الفحص'}
                   </button>
+) : null)
                 )}
 
                 {/* Confirmed Status - Activate Button */}
                 {reservation.status === 'confirmed' && (
-                  <button
+                  ((can('planner','activate')) ? (
+<button
                     onClick={() => handleActivate(reservation)}
                     className="flex-1 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
                   >
                     ✅ {lang === 'fr' ? 'Activer' : 'تفعيل'}
                   </button>
+) : null)
                 )}
 
                 {/* Active Status - Complete Button */}
                 {reservation.status === 'active' && (
-                  <button
+                  ((can('planner','complete')) ? (
+<button
                     onClick={() => handleComplete(reservation)}
                     className="flex-1 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
                   >
                     🏁 {lang === 'fr' ? 'Terminer' : 'إنهاء'}
                   </button>
+) : null)
                 )}
 
                 {/* Completed Status - Convert to Active Button */}
                 {reservation.status === 'completed' && (
-                  <button
+                  ((can('planner','activate')) ? (
+<button
                     onClick={() => handleActivate(reservation)}
                     className="flex-1 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
                   >
                     🔄 {lang === 'fr' ? 'Réactiver' : 'إعادة تفعيل'}
                   </button>
+) : null)
                 )}
 
                 {/* Terminated Status - Convert to Active Button */}
                 {reservation.status === 'terminated' && (
-                  <button
+                  ((can('planner','activate')) ? (
+<button
                     onClick={() => handleActivate(reservation)}
                     className="flex-1 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm"
                   >
                     🔄 {lang === 'fr' ? 'Réactiver' : 'إعادة تفعيل'}
                   </button>
+) : null)
                 )}
 
                 {/* Pay Debt Button - only when remaining > 0 */}
                 {remainingAmount > 0 && (
-                  <button
+                  ((can('planner','payments')) ? (
+<button
                     onClick={() => setShowDebtModal({ reservation })}
                     className="flex-1 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white font-bold py-2.5 px-4 rounded-xl transition-all text-sm shadow-sm flex items-center justify-center gap-2"
                   >
                     💰 {lang === 'fr' ? 'Payer dette' : 'سداد الدين'}
                   </button>
+) : null)
                 )}
 
                 {/* Print Menu Button */}
-                <div className="relative">
+                {(can('planner','print')) && (
+<div className="relative">
                   <button
                     ref={el => (buttonRefs.current[reservation.id] = el)}
                     onClick={() => {
@@ -1347,6 +1368,7 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
                     )}
                   </AnimatePresence>
                 </div>
+)}
               </div>
               </div>
             </div>

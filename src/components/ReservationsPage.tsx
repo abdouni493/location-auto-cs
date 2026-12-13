@@ -20,6 +20,7 @@ import {
 } from './ui';
 import type { BadgeTone } from './ui';
 
+import { usePermissions } from '../permissions';
 // ── helpers ─────────────────────────────────────────────────────────────────
 const T = (fr: string, ar: string, lang: Language) => lang === 'fr' ? fr : ar;
 const fmt = (n: number) => Math.round(n || 0).toLocaleString('fr-DZ');
@@ -100,6 +101,7 @@ interface ReservationsPageProps {
 type CurrentView = 'list' | 'details' | 'edit';
 
 export const ReservationsPage: React.FC<ReservationsPageProps> = ({ lang, isAuthLoading = false, user = null }) => {
+  const { can, isAdmin } = usePermissions();
   // ── Data
   const [reservations, setReservations] = useState<ReservationDetails[]>([]);
   const [isLoading, setIsLoading]       = useState(true);
@@ -511,30 +513,38 @@ export const ReservationsPage: React.FC<ReservationsPageProps> = ({ lang, isAuth
                         label={T('Voir le détail', 'عرض التفاصيل', lang)}
                         onClick={() => handleViewDetails(r)}
                       />
-                      <ActionIcon
+                      {(can('reservations','edit')) && (
+<ActionIcon
                         icon={Edit}
                         tone="edit"
                         label={T('Modifier', 'تعديل', lang)}
                         onClick={() => handleEdit(r)}
                       />
-                      <ActionIcon
+)}
+                      {(can('reservations','print')) && (
+<ActionIcon
                         icon={FileText}
                         tone="contract"
                         label={T('Imprimer le contrat', 'طباعة العقد', lang)}
                         onClick={() => setShowPersonalization({ reservation: r, type: 'contract' })}
                       />
-                      <ActionIcon
+)}
+                      {(can('reservations','print')) && (
+<ActionIcon
                         icon={Receipt}
                         tone="invoice"
                         label={T('Imprimer la facture', 'طباعة الفاتورة', lang)}
                         onClick={() => setShowPersonalization({ reservation: r, type: 'invoice' })}
                       />
-                      <ActionIcon
+)}
+                      {(can('reservations','print')) && (
+<ActionIcon
                         icon={Mail}
                         tone="mail"
                         label={T('Envoyer par email', 'إرسال بالبريد', lang)}
                         onClick={() => setShowSendModal(r)}
                       />
+)}
                     </ActionBar>
                   </div>
                 </Card>

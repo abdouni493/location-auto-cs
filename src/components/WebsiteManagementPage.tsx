@@ -14,6 +14,7 @@ import { uploadWebsiteImage } from '../services/uploadWebsiteImage';
 import { CarCard } from './CarCard';
 import { SiteLogo } from './website/SiteLogo';
 
+import { usePermissions } from '../permissions';
 interface WebsiteManagementPageProps {
   lang: Language;
 }
@@ -89,6 +90,7 @@ const generateRandomPromoCode = (length = 8): string => {
 };
 
 export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ lang }) => {
+  const { can, isAdmin } = usePermissions();
   const [activeTab, setActiveTab] = useState<'offers' | 'special' | 'promo' | 'contacts' | 'settings'>('offers');
 
   // OFFERS TAB — les voitures existantes s'affichent automatiquement
@@ -727,7 +729,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                     key={car.id}
                     car={car}
                     lang={lang}
-                    onToggleVisibility={handleToggleCarVisibility}
+                    onToggleVisibility={!(can('web-mgmt','edit')) ? undefined : handleToggleCarVisibility}
                   />
                 ))}
               </div>
@@ -757,7 +759,8 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                 <h2 className="text-2xl font-black uppercase tracking-tighter text-saas-text-main flex items-center gap-3">
                   ⭐ {{fr: 'Offres Spéciales', ar: 'عروض خاصة'}[lang]}
                 </h2>
-                <button
+                {(can('web-mgmt','create')) && (
+<button
                   onClick={() => {
                     resetSpecialForm();
                     setShowSpecialModal(true);
@@ -766,6 +769,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                 >
                   ➕ {{fr: 'Créer une offre spéciale', ar: 'إنشاء عرض خاص'}[lang]}
                 </button>
+)}
               </div>
 
               {/* Special Offers Cards */}
@@ -863,7 +867,8 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
 
                       {/* Actions */}
                       <div className="flex gap-2 pt-3 border-t border-saas-border flex-wrap">
-                        <button
+                        {(can('web-mgmt','edit')) && (
+<button
                           onClick={() => handleToggleSpecialStatus(special.id)}
                           className={`flex-1 font-bold py-2 px-3 rounded-lg transition-colors text-sm flex items-center justify-center gap-1.5 ${
                             special.isActive
@@ -874,18 +879,23 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                           {special.isActive ? <EyeOff size={14} /> : <Eye size={14} />}
                           {{fr: special.isActive ? 'Masquer du site' : 'Afficher sur le site', ar: special.isActive ? 'إخفاء من الموقع' : 'إظهار على الموقع'}[lang]}
                         </button>
-                        <button
+)}
+                        {(can('web-mgmt','edit')) && (
+<button
                           onClick={() => handleEditSpecial(special)}
                           className="flex-1 btn-saas-secondary py-2 px-3 text-sm"
                         >
                           ✏️ {{fr: 'Éditer', ar: 'تحرير'}[lang]}
                         </button>
-                        <button
+)}
+                        {(can('web-mgmt','delete')) && (
+<button
                           onClick={() => handleDeleteSpecial(special.id)}
                           className="flex-1 bg-red-100 hover:bg-red-200 text-red-700 font-bold py-2 px-3 rounded-lg transition-colors text-sm"
                         >
                           🗑️ {{fr: 'Supprimer', ar: 'حذف'}[lang]}
                         </button>
+)}
                       </div>
                     </div>
                   </motion.div>
@@ -1143,12 +1153,14 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                       <div className="p-8 border-t border-saas-border flex items-center justify-between gap-4 bg-white">
                         <div>
                           {editingSpecial && (
-                            <button
+                            ((can('web-mgmt','delete')) ? (
+<button
                               onClick={() => handleDeleteSpecial(editingSpecial.id)}
                               className="btn-saas-danger px-6"
                             >
                               {lang === 'fr' ? 'Supprimer' : 'حذف'}
                             </button>
+) : null)
                           )}
                         </div>
                         <div className="flex items-center gap-4">
@@ -1238,7 +1250,8 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                       placeholder="10"
                     />
                   </div>
-                  <button
+                  {(can('web-mgmt','create')) && (
+<button
                     type="button"
                     onClick={handleCreatePromo}
                     disabled={creatingPromo}
@@ -1248,6 +1261,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                       ? <Loader2 size={16} className="animate-spin" />
                       : <>➕ {{fr: 'Créer le code', ar: 'إنشاء الرمز'}[lang]}</>}
                   </button>
+)}
                 </div>
               </div>
 
@@ -1305,7 +1319,8 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                           <Copy size={13} /> {{fr: 'Copier', ar: 'نسخ'}[lang]}
                         </button>
                         {!promo.isUsed && (
-                          <button
+                          ((can('web-mgmt','edit')) ? (
+<button
                             onClick={() => handleTogglePromoActive(promo)}
                             className={`flex-1 font-bold py-2 px-2 rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors ${
                               promo.isActive
@@ -1316,13 +1331,16 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                             {promo.isActive ? <EyeOff size={13} /> : <Eye size={13} />}
                             {promo.isActive ? {fr: 'Désactiver', ar: 'تعطيل'}[lang] : {fr: 'Activer', ar: 'تفعيل'}[lang]}
                           </button>
+) : null)
                         )}
-                        <button
+                        {(can('web-mgmt','delete')) && (
+<button
                           onClick={() => handleDeletePromo(promo)}
                           className="flex-1 bg-red-100 hover:bg-red-200 text-red-700 font-bold py-2 px-2 rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors"
                         >
                           <Trash2 size={13} /> {{fr: 'Supprimer', ar: 'حذف'}[lang]}
                         </button>
+)}
                       </div>
                     </motion.div>
                   ))}
@@ -1347,6 +1365,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
               </div>
 
               <form onSubmit={handleSaveContacts} className="p-8 space-y-6">
+                <fieldset disabled={!can('web-mgmt','edit')} className="contents">
                 {/* Facebook */}
                 <div className="space-y-2">
                   <label className="label-saas">👍 Facebook</label>
@@ -1453,6 +1472,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                     {{fr: 'Enregistrer les contacts', ar: 'حفظ جهات الاتصال'}[lang]}
                   </button>
                 </div>
+                </fieldset>
               </form>
             </motion.div>
           )}
@@ -1480,6 +1500,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
               </div>
 
               <form onSubmit={handleSaveSettings} className="p-8 space-y-6">
+                <fieldset disabled={!can('web-mgmt','edit')} className="contents">
                 {/* Website Name */}
                 <div className="space-y-2">
                   <label className="label-saas">🌐 {{fr: 'Nom du site web', ar: 'اسم الموقع'}[lang]}</label>
@@ -1726,6 +1747,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
                     {{fr: 'Enregistrer les paramètres', ar: 'حفظ الإعدادات'}[lang]}
                   </button>
                 </div>
+                </fieldset>
               </form>
             </motion.div>
           )}
