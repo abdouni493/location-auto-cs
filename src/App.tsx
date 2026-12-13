@@ -367,23 +367,28 @@ export default function App() {
     if (!user || isAuthLoading) return;
 
     const loadAlerts = async () => {
-      try {
-        if (!hasPermission(user, 'dashboard', 'view') && !hasPermission(user, 'maintenance', 'view')) {
-          throw new Error('skip');
+      // Badges : chargés seulement si l'utilisateur peut ouvrir l'interface.
+      if (hasPermission(user, 'dashboard', 'view') || hasPermission(user, 'maintenance', 'view')) {
+        try {
+          const alerts = await DatabaseService.getMaintenanceAlerts();
+          setMaintenanceAlertsCount(alerts.length);
+        } catch (err) {
+          console.error('Error loading alerts:', err);
+          setMaintenanceAlertsCount(0);
         }
-        const alerts = await DatabaseService.getMaintenanceAlerts();
-        setMaintenanceAlertsCount(alerts.length);
-      } catch (err) {
-        console.error('Error loading alerts:', err);
+      } else {
         setMaintenanceAlertsCount(0);
       }
       // Commandes du site en attente d'acceptation (badge planificateur)
-      try {
-        if (!hasPermission(user, 'web-orders', 'view')) throw new Error('skip');
-        const orders = await DatabaseService.getWebsiteOrders();
-        setWebOrdersCount(orders.filter(o => o.status === 'website_reservation').length);
-      } catch (err) {
-        console.error('Error loading website orders count:', err);
+      if (hasPermission(user, 'web-orders', 'view')) {
+        try {
+          const orders = await DatabaseService.getWebsiteOrders();
+          setWebOrdersCount(orders.filter(o => o.status === 'website_reservation').length);
+        } catch (err) {
+          console.error('Error loading website orders count:', err);
+          setWebOrdersCount(0);
+        }
+      } else {
         setWebOrdersCount(0);
       }
     };

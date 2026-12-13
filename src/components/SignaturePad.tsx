@@ -176,8 +176,10 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
           onPointerUp={stopDrawing}
           onPointerCancel={stopDrawing}
           onPointerLeave={stopDrawing}
-          className={`w-full ${heightClass} border ${colors.border} rounded-lg cursor-crosshair bg-white`}
-          style={{ touchAction: 'none', userSelect: 'none' }}
+          className={`w-full ${heightClass} border ${colors.border} rounded-lg cursor-crosshair`}
+          // Fond blanc en style direct : le thème sombre repeint `.bg-white`, et
+          // l'encre (#111827) devenait invisible pendant la signature.
+          style={{ touchAction: 'none', userSelect: 'none', backgroundColor: '#ffffff' }}
         />
         {!hasSignature && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">

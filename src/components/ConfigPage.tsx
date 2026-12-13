@@ -244,10 +244,16 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
       pristineGeneral.current = generalData;
       setNotification({ type: 'success', message: lang === 'fr' ? 'Informations de l\'agence mises à jour avec succès!' : 'تم تحديث معلومات الوكالة بنجاح!' });
       setTimeout(() => setNotification(null), 4000);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating agency info:', error);
-      setNotification({ type: 'error', message: lang === 'fr' ? 'Erreur lors de la mise à jour des informations' : 'خطأ في تحديث المعلومات' });
-      setTimeout(() => setNotification(null), 4000);
+      const detail = error?.code === 'DB_PATCH_REQUIRED' ? error.message : (error?.message || '');
+      setNotification({
+        type: 'error',
+        message: lang === 'fr'
+          ? `Erreur lors de la mise à jour des informations${detail ? ` — ${detail}` : ''}`
+          : `خطأ في تحديث المعلومات${detail ? ` — ${detail}` : ''}`,
+      });
+      setTimeout(() => setNotification(null), error?.code === 'DB_PATCH_REQUIRED' ? 12000 : 6000);
     }
   };
 
@@ -827,7 +833,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ lang, user }) => {
                         name="agencyName"
                         value={generalData.agencyName}
                         onChange={handleGeneralChange}
-                        placeholder={{ fr: 'Ex : Car Salam', ar: 'مثال: كار سلام' }[lang]}
+                        placeholder={{ fr: 'Ex : Location Auto Alger', ar: 'مثال: وكالة كراء السيارات' }[lang]}
                       />
                     </Field>
 

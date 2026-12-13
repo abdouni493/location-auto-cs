@@ -490,7 +490,7 @@ export const ReservationWizardProvider: React.FC<ProviderProps> = ({
     [agencies, departureAgency, differentReturnAgency, returnAgency],
   );
   const deliveryTotal = deliverySelectionTotal(delivery);
-  // RÈGLE CAR SALAM : les frais de livraison / restitution sont facturés au
+  // RÈGLE AGENCE : les frais de livraison / restitution sont facturés au
   // client pour une location de MOINS de 10 jours ; à partir de 10 jours ils
   // sont pris en charge par le propriétaire du véhicule et ne sont donc pas
   // ajoutés au total du client. Ils restent intégralement acquis à l'agence.

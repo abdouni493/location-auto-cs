@@ -13,7 +13,14 @@ import { AGENCY_DELIVERY_CATEGORY } from '../utils/agencyDelivery';
 export const WEBSITE_SETTINGS_ID = '00000000-0000-0000-0000-000000000001';
 
 /** Nom affiché quand l'agence n'a encore rien renseigné. */
-export const DEFAULT_AGENCY_NAME = 'AUTO LOCATION';
+import { DEFAULT_AGENCY_NAME } from '../utils/branding';
+/** Nom affiché tant que l'agence n'a pas saisi le sien (Paramètres). */
+export { DEFAULT_AGENCY_NAME };
+
+/** Base Supabase créée avec l'ancien script : le correctif SQL doit être exécuté. */
+export const DB_PATCH_REQUIRED_MESSAGE =
+  "La base Supabase doit être mise à jour : exécutez le fichier « supabase_patch_2026_12.sql » " +
+  "(ou à nouveau « supabase_full_setup.sql ») dans l'éditeur SQL de Supabase, puis réessayez.";
 
 /**
  * Émis après chaque sauvegarde des réglages : la barre latérale et les écrans
@@ -40,8 +47,8 @@ export class DatabaseService {
       seats: dbCar.seats || 5,
       doors: dbCar.doors || 4,
       priceDay: Math.round(Number(dbCar.price_per_day)),
-      priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 2)),
-      priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 4)),
+      priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
+      priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
       deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
       // Tarifs euros saisis par l'agence. `undefined` (et non 0) quand la colonne est
       // vide : c'est ce qui autorise le repli sur la conversion au taux courant.
@@ -1775,6 +1782,14 @@ export class DatabaseService {
       ({ data, error } = await upsert(payload));
     }
 
+    // 21000 « UPDATE requires a WHERE clause » : ancien trigger de synchro du
+    // branding (sans WHERE), refusé par l'extension safeupdate de Supabase.
+    // Seul le correctif SQL le répare : on le dit clairement à l'utilisateur.
+    if (error && (error as any).code === '21000') {
+      const err = new Error(DB_PATCH_REQUIRED_MESSAGE);
+      (err as any).code = 'DB_PATCH_REQUIRED';
+      throw err;
+    }
     if (error) throw error;
 
     // Rafraîchit la barre latérale et les en-têtes de documents déjà montés.

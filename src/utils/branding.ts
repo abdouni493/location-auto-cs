@@ -80,6 +80,22 @@ const toFavicon = (src: string): Promise<string> =>
     img.src = src;
   });
 
+/** Nom affiché tant que l'agence n'a pas saisi le sien (Paramètres). */
+export const DEFAULT_AGENCY_NAME = 'Mon Agence';
+
+/** Libellé neutre quand l'agence n'a pas encore saisi son nom. */
+const AGENCY_FALLBACK = { fr: "l'agence", ar: 'الوكالة' } as const;
+
+/**
+ * Nom de l'agence saisi dans Paramètres (dernier branding appliqué), ou ''.
+ * Synchrone : utilisable dans les libellés et les documents générés.
+ */
+export const getAgencyName = (): string => (readCache()?.name || '').trim();
+
+/** Nom de l'agence pour les phrases (« 100 % <agence> ») — jamais de nom codé en dur. */
+export const agencyLabel = (lang: 'fr' | 'ar' = 'fr'): string =>
+  getAgencyName() || AGENCY_FALLBACK[lang];
+
 let lastLogo: string | null = null;
 
 /** Applique le nom et le logo de l'agence à l'onglet du navigateur. */

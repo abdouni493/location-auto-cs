@@ -9,6 +9,7 @@ import { ContactsWebsite } from './website/ContactsWebsite';
 import { ReservationWizard } from './website/wizard/ReservationWizard';
 import { WizardSearchCriteria } from './website/wizard/WizardContext';
 import { SiteLogo } from './website/SiteLogo';
+import { DEFAULT_AGENCY_NAME } from '../utils/branding';
 
 interface WebsiteProps {
   lang: Language;
@@ -55,7 +56,7 @@ export const Website: React.FC<WebsiteProps> = ({
 
   // Limit displayed agency name to first 3 words
   const shortName = (name: string | undefined) =>
-    name ? name.split(/\s+/).slice(0, 3).join(' ') : 'Car Salam';
+    name ? name.split(/\s+/).slice(0, 3).join(' ') : DEFAULT_AGENCY_NAME;
 
   // Logo affiché sur le site public : celui dédié à la navbar s'il existe,
   // sinon le logo principal (les agences qui n'en ont téléversé qu'un seul
@@ -423,12 +424,6 @@ export const Website: React.FC<WebsiteProps> = ({
               © {new Date().getFullYear()} {shortName(websiteSettings?.name)}.{' '}
               <span className="text-vel-muted">{{ fr: 'Tous droits réservés.', ar: 'جميع الحقوق محفوظة.' }[lang]}</span>
             </p>
-            <div className="flex items-center gap-2">
-              <div className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: 'var(--color-vel-cta)' }} />
-              <span className="text-vel-dim text-xs tracking-wider" style={{ fontFamily: 'var(--font-display)' }}>
-                POWERED BY AUTO LOCATION
-              </span>
-            </div>
           </div>
         </div>
       </footer>

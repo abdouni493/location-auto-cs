@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import {
   PageHeader, StatRow, StatTile, Toolbar, SegmentedTabs, SearchField,
-  Button, Badge, Notice, LoadingState,
+  Button, Badge, Notice, LoadingState, EmptyState,
 } from './ui';
 import { motion } from 'motion/react';
 import { getCarsWithOwners, addCar, updateCar, deleteCar, applyEurExchangeRate, AddCarData, CarOwnerInput } from '../services/carService';
@@ -142,8 +142,8 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
           seats: dbCar.seats || 5,
           doors: dbCar.doors || 4,
           priceDay: Math.round(Number(dbCar.price_per_day)),
-          priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 2)),
-          priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 4)),
+          priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
+          priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
           deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
           priceDayEur: eurOrUndefined(dbCar.price_day_eur),
           priceWeekEur: eurOrUndefined(dbCar.price_week_eur),
@@ -183,7 +183,7 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
       }
     } catch (err) {
       console.error('Error loading cars:', err);
-      setError('Failed to load cars');
+      setError((lang === 'fr' ? 'Impossible de charger les véhicules' : 'تعذر تحميل المركبات'));
     } finally {
       setLoading(false);
     }
@@ -272,7 +272,7 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
       }))
     );
     if (!result.success) {
-      setError(result.error || 'Failed to update exchange rate');
+      setError(result.error || (lang === 'fr' ? 'Impossible d\'appliquer le taux de change' : 'تعذر تطبيق سعر الصرف'));
       throw new Error(result.error || 'Failed to update exchange rate');
     }
     setLastEurRate(rate);
@@ -341,7 +341,7 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
           // La référence interne peut venir d'être générée : on recharge depuis la DB.
           await loadCarsData();
         } else {
-          setError(result.error || 'Failed to save car');
+          setError(result.error || (lang === 'fr' ? 'Impossible d\'enregistrer le véhicule' : 'تعذر حفظ المركبة'));
           return;
         }
       } else {
@@ -375,14 +375,14 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
         if (result.success && result.car) {
           await loadCarsData();
         } else {
-          setError(result.error || 'Failed to save car');
+          setError(result.error || (lang === 'fr' ? 'Impossible d\'enregistrer le véhicule' : 'تعذر حفظ المركبة'));
           return;
         }
       }
       setIsCarModalOpen(false);
     } catch (err) {
       console.error('Error saving car:', err);
-      setError('Failed to save car');
+      setError((lang === 'fr' ? 'Impossible d\'enregistrer le véhicule' : 'تعذر حفظ المركبة'));
     }
   };
 
@@ -404,7 +404,7 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
         }
       } catch (err) {
         console.error('Error deleting car:', err);
-        setError('Failed to delete car');
+        setError((lang === 'fr' ? 'Impossible de supprimer le véhicule' : 'تعذر حذف المركبة'));
       }
     }
   };
@@ -453,11 +453,11 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
           c.id === carId ? { ...c, status: newStatus as Car['status'] } : c
         ));
       } else {
-        setError('Failed to update car status');
+        setError((lang === 'fr' ? 'Impossible de changer le statut du véhicule' : 'تعذر تغيير حالة المركبة'));
       }
     } catch (err) {
       console.error('Error updating car status:', err);
-      setError('Failed to update car status');
+      setError((lang === 'fr' ? 'Impossible de changer le statut du véhicule' : 'تعذر تغيير حالة المركبة'));
     }
   };
 
@@ -484,11 +484,11 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
       const result = await addVehicleExpense(newExpense);
       if (!result.success) {
         console.error('Error saving expense to DB', result.error);
-        setError('Failed to save expense');
+        setError((lang === 'fr' ? 'Impossible d\'enregistrer la dépense' : 'تعذر حفظ المصروف'));
       }
     } catch (err) {
       console.error('Unexpected error saving expense', err);
-      setError('Failed to save expense');
+      setError((lang === 'fr' ? 'Impossible d\'enregistrer la dépense' : 'تعذر حفظ المصروف'));
     }
   };
 
@@ -594,7 +594,7 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
             {filteredCars.map(car => (
               <CarCard
                 key={car.id}
@@ -614,13 +614,22 @@ export const CarsPage: React.FC<CarsPageProps> = ({ lang, isAuthLoading = false,
           </div>
 
           {filteredCars.length === 0 && (
-            <div className="text-center py-20 bg-gray-50 rounded-3xl border-2 border-dashed border-gray-200">
-              <p className="text-gray-400 font-medium">
-                {activeTab === 'consignment'
-                  ? (lang === 'fr' ? 'Aucun véhicule en conciergerie.' : 'لا توجد مركبات بالوكالة.')
-                  : (lang === 'fr' ? 'Aucun véhicule trouvé.' : 'لم يتم العثور على مركبات.')}
-              </p>
-            </div>
+            <EmptyState
+              icon={activeTab === 'consignment' ? Handshake : CarFront}
+              title={searchTerm
+                ? (lang === 'fr' ? 'Aucun résultat' : 'لا توجد نتائج')
+                : activeTab === 'consignment'
+                  ? (lang === 'fr' ? 'Aucun véhicule en conciergerie' : 'لا توجد مركبات بالوكالة')
+                  : (lang === 'fr' ? 'Aucun véhicule pour le moment' : 'لا توجد مركبات حاليًا')}
+              message={searchTerm
+                ? (lang === 'fr' ? 'Essayez un autre mot-clé (marque, modèle, immatriculation).' : 'جرّب كلمة أخرى (العلامة، الطراز، الترقيم).')
+                : (lang === 'fr' ? 'Ajoutez votre premier véhicule pour commencer.' : 'أضف مركبتك الأولى للبدء.')}
+              action={!searchTerm && can('vehicles','create') ? (
+                <Button variant="primary" icon={Plus} onClick={handleAddCar}>
+                  {lang === 'fr' ? 'Nouveau véhicule' : 'مركبة جديدة'}
+                </Button>
+              ) : undefined}
+            />
           )}
         </>
       )}

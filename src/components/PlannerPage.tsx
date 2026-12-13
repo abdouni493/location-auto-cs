@@ -229,8 +229,8 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
             seats: dbCar.seats || 5,
             doors: dbCar.doors || 4,
             priceDay: Math.round(Number(dbCar.price_per_day)),
-            priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 2)),
-            priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 4)),
+            priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
+            priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
             deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
             images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
             mileage: dbCar.mileage || 0,
@@ -276,21 +276,9 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
 
   const updateReservation = async (updatedReservation: ReservationDetails) => {
     try {
-      // If finalising and there is a returnInspection, upsert it first
-      // so we never hit the unique_reservation_type_inspection constraint
-      if (
-        (updatedReservation.status === 'completed' || updatedReservation.status === 'terminated') &&
-        (updatedReservation as any).returnInspection
-      ) {
-        const ri = (updatedReservation as any).returnInspection;
-                await supabase
-          .from('vehicle_inspections')
-          .delete()
-          .eq('reservation_id', updatedReservation.id)
-          .eq('type', 'return');
-
-      }
-
+      // L'inspection de retour est déjà enregistrée par
+      // completeReservationWithInspection : ne surtout pas la supprimer ici
+      // (l'ancien code l'effaçait juste après la clôture).
       await ReservationsService.updateReservation(updatedReservation.id, updatedReservation);
 
       const freshReservation = await ReservationsService.getReservationById(updatedReservation.id);
@@ -621,15 +609,31 @@ export const PlannerPage: React.FC<PlannerPageProps> = ({ lang, isAuthLoading = 
   }
 
   if (currentView === 'details' && selectedReservation) {
-    return <ReservationDetailsView 
-      lang={lang} 
-      reservation={selectedReservation} 
-      onBack={() => {
-        localStorage.removeItem('plannerViewState');
-        setCurrentView(displayMode === 'calendar' ? 'calendar' : 'list');
-      }} 
-      onUpdate={updateReservation} 
-    />;
+    return (
+      <>
+        <ReservationDetailsView
+          lang={lang}
+          reservation={selectedReservation}
+          onBack={() => {
+            localStorage.removeItem('plannerViewState');
+            setCurrentView(displayMode === 'calendar' ? 'calendar' : 'list');
+          }}
+          onUpdate={updateReservation}
+          onPrint={(type) => handlePrint(selectedReservation, type)}
+        />
+        <AnimatePresence>
+          {showPersonalization && (
+            <PersonalizationModal
+              lang={lang}
+              reservation={showPersonalization.reservation}
+              type={showPersonalization.type}
+              onClose={() => setShowPersonalization(null)}
+              onPrint={(content) => printHTMLDocument(content)}
+            />
+          )}
+        </AnimatePresence>
+      </>
+    );
   }
 
   if (currentView === 'edit' && selectedReservation) {
@@ -2848,28 +2852,21 @@ export const PersonalizationModal: React.FC<{
         <!-- Inspection Information Table -->
         <div class="section">
           <div class="section-title">✓ ${labels.inspection}</div>
-          <table class="inspection-table">
-            <thead>
-              <tr>
-                <th>${labels.mats}</th>
-                <th>${labels.spareTire}</th>
-                <th>${labels.lights}</th>
-                <th>${labels.windshield}</th>
-                <th>${labels.wheels}</th>
-                <th>${labels.suspension}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>${reservation?.departureInspection?.mats ? '✓ Bon' : '✗ Mauvais'}</td>
-                <td>${reservation?.departureInspection?.spareTire ? '✓ Présent' : '✗ Absent'}</td>
-                <td>${reservation?.departureInspection?.lights ? '✓ Bon' : '✗ Mauvais'}</td>
-                <td>${reservation?.departureInspection?.windshield ? '✓ Bon' : '✗ Mauvais'}</td>
-                <td>${reservation?.departureInspection?.wheels ? '✓ Bon' : '✗ Mauvais'}</td>
-                <td>${reservation?.departureInspection?.suspension ? '✓ Bon' : '✗ Mauvais'}</td>
-              </tr>
-            </tbody>
-          </table>
+          ${(() => {
+            // Vrais points de contrôle enregistrés à l'inspection de départ
+            // (l'ancien tableau lisait des champs inexistants → « Mauvais » partout).
+            const items: any[] = (reservation as any)?.departureInspection?.inspectionItems || [];
+            if (!items.length) {
+              return `<p style="font-size:12px;color:#666;margin:4px 0 10px">${templateLang === 'ar' ? 'لم يتم تسجيل فحص المغادرة بعد.' : 'Aucune inspection de départ enregistrée.'}</p>`;
+            }
+            const rows: string[] = [];
+            for (let i = 0; i < items.length; i += 3) {
+              rows.push('<tr>' + items.slice(i, i + 3).map((it: any) =>
+                `<td>${it.name || '—'}</td><td style="font-weight:700;color:${it.checked ? '#15803d' : '#b91c1c'}">${it.checked ? (templateLang === 'ar' ? '✓ جيد' : '✓ OK') : (templateLang === 'ar' ? '✗ غير مطابق' : '✗ Non conforme')}</td>`
+              ).join('') + '</tr>');
+            }
+            return `<table class="inspection-table"><tbody>${rows.join('')}</tbody></table>`;
+          })()}
         </div>
 
         <!-- Rental Period Info -->

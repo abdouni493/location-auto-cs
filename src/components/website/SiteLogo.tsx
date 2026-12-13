@@ -1,10 +1,11 @@
 import React from 'react';
 import { Language } from '../../types';
+import { DEFAULT_AGENCY_NAME } from '../../utils/branding';
 
 /**
  * Logo du site, tel qu'il apparaît dans la navbar.
  *
- * Le logo téléversé est un **wordmark large** (type "CAR SALAM", ratio ≈ 3:2),
+ * Le logo téléversé est un **wordmark large** (de l'agence, ratio ≈ 3:2),
  * pas une icône carrée : on le rend donc en `object-contain` à hauteur fixe et
  * largeur libre. L'ancienne navbar le posait en `object-cover` dans un carré de
  * 44 px, ce qui décapitait le lettrage et n'en montrait qu'une tranche centrale.
@@ -20,7 +21,7 @@ export const SiteLogo: React.FC<{
   height?: number;
   className?: string;
 }> = ({ logo, name, lang, height = 44, className = '' }) => {
-  const shortName = name ? name.split(/\s+/).slice(0, 3).join(' ') : 'Car Salam';
+  const shortName = name ? name.split(/\s+/).slice(0, 3).join(' ') : DEFAULT_AGENCY_NAME;
 
   // Un logo téléversé porte déjà le nom de l'agence : le répéter en texte à côté
   // ferait doublon. On l'expose donc aux lecteurs d'écran via l'alt, pas à l'œil.

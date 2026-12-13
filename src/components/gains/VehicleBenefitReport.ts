@@ -2,6 +2,7 @@ import { Car, Language, ReservationDetails, VehicleExpense } from '../../types';
 import { VehicleGains, calcPaid, commissionBreakdown, computeConsignmentSplit } from '../../utils/gainsMath';
 import { expenseTypeLabel, expenseDetailFields, summarizeExpensesByType } from '../../utils/expenseDetails';
 import { reservationDeliveryFees } from '../../utils/consignmentMath';
+import { agencyLabel, DEFAULT_AGENCY_NAME } from '../../utils/branding';
 
 /**
  * RAPPORT « BÉNÉFICES PAR VÉHICULE » — document imprimable / PDF.
@@ -218,7 +219,7 @@ export const generateVehicleBenefitReportHTML = ({
           resDelivery.payer === 'owner'
             ? T('à charge du propriétaire', 'على حساب المالك', lang)
             : T('payés par le client', 'يدفعها العميل', lang)
-        } · ${T('100 % CAR SALAM', '100٪ CAR SALAM', lang)})`,
+        } · ${T(`100 % ${agencyLabel('fr')}`, `100٪ ${agencyLabel('ar')}`, lang)})`,
         money(resDelivery.total),
       ]);
     }
@@ -364,7 +365,7 @@ export const generateVehicleBenefitReportHTML = ({
         ...(split.clientDelivery > 0 ? [{
           sign: '+', tone: 'accent',
           label: T('Frais supplémentaires — livraison / restitution (payés par le client)', 'رسوم إضافية — التوصيل/الإرجاع (يدفعها العميل)', lang),
-          sub: T('conservés intégralement par CAR SALAM', 'تبقى بالكامل من حق CAR SALAM', lang),
+          sub: T(`conservés intégralement par ${agencyLabel('fr')}`, `تبقى بالكامل من حق ${agencyLabel('ar')}`, lang),
           amount: split.clientDelivery,
         } as CalcLine] : []),
         ...(split.ownerDelivery > 0 ? [{
@@ -480,14 +481,14 @@ export const generateVehicleBenefitReportHTML = ({
 
   // La livraison à charge du propriétaire est désormais fusionnée dans le forfait
   // longue durée (plus de ligne « livraison » séparée pour éviter le double comptage).
-  // Les frais de livraison / restitution reviennent à 100 % à CAR SALAM : ceux
+  // Les frais de livraison / restitution reviennent à 100 % à l'agence : ceux
   // payés par le client (< 10 j) comme ceux pris en charge par le propriétaire
   // (>= 10 j, fusionnés dans le forfait longue durée pour éviter un double
   // comptage). Ils n'entrent jamais dans la base de commission.
   const deliveryNote = split && split.clientDelivery > 0
     ? `<div class="note">${T(
-        `Frais de livraison et de restitution : ${fmt(split.clientDelivery)} DA facturés aux clients sur la période, conservés intégralement par CAR SALAM (hors base de commission).`,
-        `رسوم التوصيل والإرجاع: ${fmt(split.clientDelivery)} دج مفوترة على العملاء خلال الفترة، تبقى بالكامل من حق CAR SALAM (خارج أساس العمولة).`,
+        `Frais de livraison et de restitution : ${fmt(split.clientDelivery)} DA facturés aux clients sur la période, conservés intégralement par ${agencyLabel('fr')} (hors base de commission).`,
+        `رسوم التوصيل والإرجاع: ${fmt(split.clientDelivery)} دج مفوترة على العملاء خلال الفترة، تبقى بالكامل من حق ${agencyLabel('ar')} (خارج أساس العمولة).`,
         lang)}</div>`
     : '';
 
@@ -659,7 +660,7 @@ export const generateVehicleBenefitReportHTML = ({
       ${agency?.logo ? `<img src="${esc(agency.logo)}" alt="logo" />` : '<span style="font-size:26px">&#128663;</span>'}
     </div>
     <div class="info">
-      <h1>${esc(agency?.name || 'AUTO LOCATION')}</h1>
+      <h1>${esc(agency?.name || DEFAULT_AGENCY_NAME)}</h1>
       ${agency?.address ? `<p>${T('Adresse', 'العنوان', lang)} : ${esc(agency.address)}</p>` : ''}
       ${agency?.phone ? `<p>${T('Tél.', 'الهاتف', lang)} : ${ltr(agency.phone)}${agency?.phone_number_2 ? ` · ${ltr(agency.phone_number_2)}` : ''}</p>` : ''}
       ${agency?.email ? `<p>${T('Email', 'البريد', lang)} : ${ltr(agency.email)}</p>` : ''}

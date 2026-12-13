@@ -1,4 +1,5 @@
 import { ReservationDetails, VehicleExpense, Language, Car } from '../types';
+import { DEFAULT_AGENCY_NAME } from '../utils/branding';
 
 const T = (fr: string, ar: string, lang: Language) => lang === 'fr' ? fr : ar;
 
@@ -342,7 +343,7 @@ export const generateReportHTML = (
             }
           </div>
           <div class="agency-info">
-            <h1>${agencySettings?.name || 'AUTO LOCATION'}</h1>
+            <h1>${agencySettings?.name || DEFAULT_AGENCY_NAME}</h1>
             ${agencySettings?.address ? `<p><strong>${T('Adresse', 'العنوان', lang)}</strong>: ${agencySettings.address}</p>` : ''}
             ${agencySettings?.phone ? `<p>📞 ${T('Téléphone', 'الهاتف', lang)}: ${agencySettings.phone}</p>` : ''}
             ${agencySettings?.phone_number_2 ? `<p>📱 ${T('Deuxième téléphone', 'الهاتف الثاني', lang)}: ${agencySettings.phone_number_2}</p>` : ''}

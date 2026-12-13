@@ -166,13 +166,24 @@ export const Field: React.FC<{
   error?: string;
   children: React.ReactNode;
   className?: string;
-}> = ({ label, required, hint, error, children, className = '' }) => (
+}> = ({ label, required, hint, error, children, className = '' }) => {
+  // Relie le libellé au contrôle (clic sur le libellé, lecteurs d'écran) :
+  // l'enfant unique reçoit un id généré s'il n'en a pas déjà un.
+  const autoId = useId();
+  let control = children;
+  let controlId: string | undefined;
+  if (React.isValidElement(children) && LINKABLE.has(children.type as any)) {
+    const el = children as React.ReactElement<{ id?: string }>;
+    controlId = el.props.id || autoId;
+    if (!el.props.id) control = React.cloneElement(el, { id: controlId });
+  }
+  return (
   <div className={`space-y-1.5 ${className}`}>
-    <label className="ds-label">
+    <label className="ds-label" htmlFor={controlId}>
       {label}
-      {required && <span className="text-saas-danger-start ml-0.5">*</span>}
+      {required && <span className="text-saas-danger-start ms-0.5">*</span>}
     </label>
-    {children}
+    {control}
     {/* L'erreur remplace l'indice : jamais les deux, pour ne pas noyer le message. */}
     <AnimatePresence mode="wait">
       {error ? (
@@ -194,7 +205,8 @@ export const Field: React.FC<{
       )}
     </AnimatePresence>
   </div>
-);
+  );
+};
 
 export const Input: React.FC<React.InputHTMLAttributes<HTMLInputElement>> = ({
   className = '',
@@ -217,10 +229,23 @@ export const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = (
     </select>
     <ChevronDown
       size={15}
-      className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-saas-text-muted"
+      className="absolute end-3 top-1/2 -translate-y-1/2 pointer-events-none text-saas-text-muted"
     />
   </div>
 );
+
+/** Contrôles dont <Field> relie automatiquement le libellé. */
+const LINKABLE = new Set<unknown>(['input', 'select', 'textarea', Input, Select, Textarea]);
+
+/**
+ * Déclare un composant de saisie composé (ex. champ montant avec symbole) :
+ * placé seul dans un `Field`, il reçoit l'id qui relie le libellé au champ.
+ * Le composant doit transmettre `id` à son `<input>`.
+ */
+export function linkableControl<C>(component: C): C {
+  LINKABLE.add(component);
+  return component;
+}
 
 /* ── Case à cocher ───────────────────────────────────────────────────────── */
 
@@ -293,14 +318,16 @@ export const Switch: React.FC<{
   checked: boolean;
   onChange: (v: boolean) => void;
   label?: string;
+  /** Nom accessible quand aucun libellé n'est affiché à côté de l'interrupteur. */
+  ariaLabel?: string;
   disabled?: boolean;
-}> = ({ checked, onChange, label, disabled }) => (
+}> = ({ checked, onChange, label, ariaLabel, disabled }) => (
   <label className={`ds-switch-row ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
+      aria-label={label || ariaLabel}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`ds-switch ${checked ? 'ds-switch-on' : ''}`}

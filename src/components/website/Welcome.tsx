@@ -13,6 +13,7 @@ import { ShowcaseBand } from './ShowcaseBand';
 import { HERO_SPLINE_SCENE_URL } from '../../constants';
 import { WizardSearchCriteria } from './wizard/WizardContext';
 import { toYmd } from './wizard/wizardUi';
+import { DEFAULT_AGENCY_NAME } from '../../utils/branding';
 
 // ─── Colour tokens for this page (design-system/car_salam/MASTER.md) ────────
 // `accent` = rouge de TEXTE (AA en petit corps) ; `gold` = rouge de REMPLISSAGE.
@@ -29,7 +30,7 @@ const C = {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const shortName = (name: string | undefined) =>
-  name ? name.split(/\s+/).slice(0, 3).join(' ') : 'AutoLocation';
+  name ? name.split(/\s+/).slice(0, 3).join(' ') : DEFAULT_AGENCY_NAME;
 
 // ─── Pure CSS + Framer Motion hero visual (anneaux animés uniquement) ────────
 function HeroVisual() {
@@ -372,7 +373,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
   const hasBg = !!websiteSettings?.landing_background;
 
   /** Nom d'enseigne affiché dans le titre « Pourquoi choisir … ? ». */
-  const brand = shortName(websiteSettings?.name || 'Car Salam');
+  const brand = shortName(websiteSettings?.name);
 
   /** Section « Confiance & confort » — cartes à coche. */
   const trustPoints = [

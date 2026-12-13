@@ -30,6 +30,7 @@ import {
 import { normalizeCommissionType } from '../utils/consignmentMath';
 import { PctChip, SplitBar, SplitLegend, CalcRow, StatCard, Tone } from './gains/GainsUI';
 import { generateReportHTML } from './ReportPrintTemplate';
+import { agencyLabel } from '../utils/branding';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const T = (fr: string, ar: string, lang: Language) => (lang === 'fr' ? fr : ar);
@@ -303,7 +304,7 @@ const CarBlock: React.FC<{
                       />
                       <CalcRow
                         sign="−"
-                        label={T('Frais de livraison / restitution (100 % CAR SALAM)', 'رسوم التوصيل/الإرجاع (100٪ CAR SALAM)', lang)}
+                        label={T(`Frais de livraison / restitution (100 % ${agencyLabel('fr')})`, `رسوم التوصيل/الإرجاع (100٪ ${agencyLabel('ar')})`, lang)}
                         amount={g.consignment.deliveryFeesCompleted}
                         share={pct(g.consignment.deliveryFeesCompleted, g.consignment.grossCompleted)}
                         tone="amber"
@@ -571,7 +572,7 @@ const CarBlock: React.FC<{
                                           className="flex justify-between rounded-lg bg-white px-2.5 py-1.5 text-[10px] ring-1 ring-slate-100"
                                         >
                                           <span className="text-slate-500">
-                                            {fmtD(p.date)} · {p.paymentMethod || p.payment_method || 'cash'}
+                                            {fmtD(p.date)} · {p.paymentMethod || p.method || p.payment_method || 'cash'}
                                           </span>
                                           <span className="font-bold tabular-nums text-emerald-700">
                                             +{fmt(Number(p.amount) || 0)} DZD
@@ -778,8 +779,8 @@ const ReportsPage: React.FC<{ lang: Language }> = ({ lang }) => {
                 seats: dbCar.seats || 5,
                 doors: dbCar.doors || 4,
                 priceDay: Math.round(Number(dbCar.price_per_day)),
-                priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 2)),
-                priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 4)),
+                priceWeek: Math.round(Number(dbCar.price_week || dbCar.price_per_day * 7)),
+                priceMonth: Math.round(Number(dbCar.price_month || dbCar.price_per_day * 30)),
                 deposit: Math.round(Number(dbCar.deposit || dbCar.price_per_day * 2)),
                 images: dbCar.image_url ? [dbCar.image_url] : ['https://picsum.photos/seed/car/400/300'],
                 mileage: dbCar.mileage || 0,
@@ -1193,7 +1194,7 @@ const ReportsPage: React.FC<{ lang: Language }> = ({ lang }) => {
                       />
                       <CalcRow
                         sign="−"
-                        label={T('Frais de livraison / restitution (100 % CAR SALAM)', 'رسوم التوصيل/الإرجاع (100٪ CAR SALAM)', lang)}
+                        label={T(`Frais de livraison / restitution (100 % ${agencyLabel('fr')})`, `رسوم التوصيل/الإرجاع (100٪ ${agencyLabel('ar')})`, lang)}
                         amount={fleet.deliveryFees}
                         share={pct(fleet.deliveryFees, fleet.consignmentGross)}
                         tone="amber"

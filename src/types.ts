@@ -496,6 +496,10 @@ export interface AdditionalService {
   service_id?: string;
   /** ID du service maître dont ce snapshot est issu. */
   originalServiceId?: string;
+  /** Ligne d'affectation d'un chauffeur (colonnes `reservation_services.driver_*`). */
+  driver_id?: string;
+  driver_caution?: number;
+  isDriverLine?: boolean;
 }
 
 // Un item d'un forfait d'assurance de protection (avec son statut vrai/faux).
@@ -648,6 +652,16 @@ export interface ReservationWizardPricing {
   assurancePercentage?: number | string;
   assuranceAmount?: number;
   finalTotal?: number;
+  /** Taux de TVA retenu à l'étape tarif (conservé au retour sur l'étape). */
+  tvaRate?: number;
+  /** `true` tant que l'acompte suit le total (le client règle tout). */
+  advanceIsAuto?: boolean;
+  /** Véhicule pour lequel la caution a été saisie : un autre véhicule repart de sa propre caution. */
+  cautionCarId?: string;
+  paymentCurrency?: 'DZD' | 'EUR';
+  totalPriceEur?: number;
+  advancePaymentEur?: number;
+  remainingPaymentEur?: number;
 }
 
 /**

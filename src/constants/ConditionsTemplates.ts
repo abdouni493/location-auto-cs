@@ -1,3 +1,4 @@
+import { agencyLabel } from '../utils/branding';
 /**
  * Conditions Templates - Arabic and French
  * Used for printing rental conditions without database connection
@@ -76,7 +77,7 @@ export const ARABIC_CONDITIONS_TEMPLATE: ConditionsTemplate = {
         'يُمنع تأجير المركبة من الباطن.',
         'يُمنع التدخين داخل المركبة.',
         'يُمنع استعمال المركبة في أنشطة غير قانونية أو في السباقات أو في أي استعمال غير مرخَّص.',
-        'يُمنع الخروج من التراب الجزائري دون إذن كتابي من CAR SALAM.',
+        'يُمنع الخروج من التراب الجزائري دون إذن كتابي من {{AGENCE}}.',
         'احترام قانون المرور إلزامي.',
         'جميع الغرامات والمخالفات تبقى على عاتق المستأجر.'
       ]
@@ -97,7 +98,7 @@ export const ARABIC_CONDITIONS_TEMPLATE: ConditionsTemplate = {
     {
       title: 'الحادث أو العطب أو السرقة',
       bullets: [
-        'في حالة حادث أو عطب أو سرقة أو ضرر، يجب على المستأجر إعلام CAR SALAM فورًا.',
+        'في حالة حادث أو عطب أو سرقة أو ضرر، يجب على المستأجر إعلام {{AGENCE}} فورًا.',
         'لا يجوز إجراء أي إصلاح دون موافقة مسبقة من المؤجِّر.'
       ]
     },
@@ -176,7 +177,7 @@ export const FRENCH_CONDITIONS_TEMPLATE: ConditionsTemplate = {
         'Il est interdit de sous-louer le véhicule.',
         'Il est interdit de fumer à l\'intérieur du véhicule.',
         'Il est interdit d\'utiliser le véhicule pour des activités illégales, des compétitions ou tout usage non autorisé.',
-        'Toute sortie du territoire algérien est interdite sans autorisation écrite de CAR SALAM.',
+        'Toute sortie du territoire algérien est interdite sans autorisation écrite de {{AGENCE}}.',
         'Le respect du Code de la route est obligatoire.',
         'Toutes les amendes, contraventions et infractions restent à la charge du locataire.'
       ]
@@ -197,7 +198,7 @@ export const FRENCH_CONDITIONS_TEMPLATE: ConditionsTemplate = {
     {
       title: 'Accident, panne ou vol',
       bullets: [
-        'En cas d\'accident, de panne, de vol ou de dommage, le locataire doit prévenir immédiatement CAR SALAM.',
+        'En cas d\'accident, de panne, de vol ou de dommage, le locataire doit prévenir immédiatement {{AGENCE}}.',
         'Aucune réparation ne doit être effectuée sans l\'accord préalable du loueur.'
       ]
     },
@@ -225,7 +226,11 @@ export const FRENCH_CONDITIONS_TEMPLATE: ConditionsTemplate = {
  * Get conditions template by language
  */
 export const getConditionsTemplate = (language: 'ar' | 'fr'): ConditionsTemplate => {
-  return language === 'ar' ? ARABIC_CONDITIONS_TEMPLATE : FRENCH_CONDITIONS_TEMPLATE;
+  const base = language === 'ar' ? ARABIC_CONDITIONS_TEMPLATE : FRENCH_CONDITIONS_TEMPLATE;
+  // `{{AGENCE}}` → nom de l'agence saisi dans Paramètres (jamais codé en dur).
+  const name = agencyLabel(language);
+  const fill = (t: string) => t.split('{{AGENCE}}').join(name);
+  return JSON.parse(JSON.stringify(base), (_k, v) => (typeof v === 'string' ? fill(v) : v));
 };
 
 /**

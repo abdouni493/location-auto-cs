@@ -82,7 +82,7 @@ export const generateContractHTML = (
 
   // Frais de livraison : montant + payeur (déduit du seuil de durée par la DB).
   const deliveryFeeDzd = Number(reservation?.deliveryFee) || 0;
-  // RÈGLE CAR SALAM : à partir de 10 jours de location, les frais de livraison
+  // RÈGLE AGENCE : à partir de 10 jours de location, les frais de livraison
   // et de restitution ne sont pas facturés au client (ils sont pris en charge
   // par le propriétaire du véhicule). En dessous, ils lui sont facturés.
   const deliveryPaidByOwner = reservation?.deliveryFeePayer === 'owner'

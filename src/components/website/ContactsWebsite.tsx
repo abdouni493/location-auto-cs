@@ -1,5 +1,6 @@
 import React from 'react';
 import { Language } from '../../types';
+import { DEFAULT_AGENCY_NAME } from '../../utils/branding';
 import { motion } from 'motion/react';
 import { Phone, Mail, MapPin, ExternalLink } from 'lucide-react';
 
@@ -106,7 +107,7 @@ export const ContactsWebsite: React.FC<ContactsWebsiteProps> = ({
           >
             <div>
               <h2 className="font-black text-3xl text-vel-ink mb-2" style={{ fontFamily: 'var(--font-display)' }}>
-                {websiteSettings?.name || 'AutoLocation'}
+                {websiteSettings?.name || DEFAULT_AGENCY_NAME}
               </h2>
               <div className="w-10 h-0.5 mb-4"
                 style={{ background: 'var(--color-vel-cta)', boxShadow: '0 0 8px rgba(200, 16, 46, 0.35)' }} />

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Language, ReservationDetails, ReservationWizardData, Client, Car, VehicleInspection, Payment, AdditionalService, ProtectionAssurance } from '../types';
+import { Language, ReservationDetails, ReservationWizardData, Client, Car, VehicleInspection, ProtectionAssurance } from '../types';
 import { getDeliveryFeePayer, DELIVERY_OWNER_THRESHOLD_DAYS, AIRPORT_DELIVERY_FEE_DZD } from '../utils/deliveryFee';
 import {
   Currency, DEFAULT_EUR_RATE, carUnitPrices, formatMoney, fromDzd, toDzd,
@@ -14,14 +14,256 @@ import {
   isAgencyDeliveryService,
 } from '../utils/agencyDelivery';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, ArrowRight, Calendar, Clock, MapPin, Car as CarIcon, User, CreditCard, CheckCircle, Plus, Search, X, Camera, Fuel, AlertTriangle, Check, Upload } from 'lucide-react';
-import { AGENCIES, CAR_IMAGES } from '../constants';
+import {
+  ArrowLeft, ArrowRight, CalendarDays, CalendarPlus, Clock, MapPin, CarFront, User, UserPlus, Users,
+  CheckCircle2, Check, Plus, X, Camera, Fuel, AlertTriangle, ClipboardCheck, ClipboardList, Sparkles,
+  Calculator, ShieldCheck, ShieldOff, Wrench, Trash2, Gauge, Settings2, Phone, IdCard, Lock, KeyRound,
+  Flag, Hourglass, PenLine, Wallet, Plane, Truck, Info, RotateCcw, StickyNote, Ban, Receipt, Package,
+  ImagePlus, Building2, Palette, Loader2,
+} from 'lucide-react';
+import { AGENCIES } from '../constants';
 import { DatabaseService } from '../services/DatabaseService';
 import { ReservationsService } from '../services/ReservationsService';
 import { uploadInspectionImage } from '../services/uploadInspectionImage';
 import { ClientModal } from './ClientModal';
 import { SignaturePad } from './SignaturePad';
 import { supabase, SUPABASE_URL } from '../supabase';
+import { agencyLabel } from '../utils/branding';
+import { checklistGroup, inspectionCategory } from '../utils/inspectionCategory';
+import { FuelPicker } from './ReservationDetailsView';
+import {
+  Button, Badge, Section, Field, Input, Select, Textarea, Notice, Switch, Reveal,
+  SearchField, SegmentedTabs, EmptyState, LoadingState, Modal, ConfirmDialog, linkableControl,
+} from './ui';
+
+/* ══════════════════════════════════════════════════════════════════════════
+   OUTILS PARTAGÉS PAR LES ÉTAPES
+   ══════════════════════════════════════════════════════════════════════════ */
+
+type Tr = (fr: string, ar: string) => string;
+const useT = (lang: Language): Tr => (fr, ar) => (lang === 'ar' ? ar : fr);
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** Date locale AAAA-MM-JJ (toISOString renvoyait la veille après minuit en Algérie). */
+const localISODate = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/** Heure locale HH:MM:SS. */
+const localTime = (d = new Date()) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Jours facturés entre deux dates AAAA-MM-JJ. Une location rendue le jour
+ * même compte pour 1 jour (l'ancien calcul donnait 0 jour, donc un tarif nul).
+ * 0 quand une date manque ou que le retour précède le départ.
+ */
+export const rentalDays = (departure?: string, ret?: string): number => {
+  if (!departure || !ret) return 0;
+  const diff = Math.ceil((new Date(ret).getTime() - new Date(departure).getTime()) / 86_400_000);
+  if (!Number.isFinite(diff) || diff < 0) return 0;
+  return Math.max(1, diff);
+};
+
+const fmtDay = (value?: string) => {
+  if (!value) return '—';
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+  return isNaN(d.getTime())
+    ? value
+    : d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+};
+const fmtHour = (value?: string) => (value ? value.slice(0, 5) : '');
+
+const agencyById = (agencies: any[], id?: string) => (id ? (agencies || []).find(a => a.id === id) : undefined);
+
+/** Titre d'étape : pictogramme, intitulé et une phrase qui dit quoi faire. */
+const StepHeader: React.FC<{
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  title: string;
+  subtitle?: React.ReactNode;
+  actions?: React.ReactNode;
+}> = ({ icon: Icon, title, subtitle, actions }) => (
+  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="flex items-center gap-3 min-w-0">
+      <span className="ds-section-icon !h-10 !w-10 !rounded-xl shrink-0"><Icon size={19} /></span>
+      <div className="min-w-0">
+        <h3 className="font-display text-lg sm:text-xl font-bold leading-tight text-saas-text-main">{title}</h3>
+        {subtitle && <p className="text-[13px] text-saas-text-muted mt-0.5">{subtitle}</p>}
+      </div>
+    </div>
+    {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+  </div>
+);
+
+/** Image de véhicule avec repli propre quand l'URL est vide ou cassée. */
+const CarPicture: React.FC<{ src?: string; alt: string; className?: string; grayscale?: boolean }> = ({
+  src, alt, className = '', grayscale = false,
+}) => {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div className={`flex items-center justify-center bg-saas-bg text-saas-text-muted ${className}`}>
+        <CarFront size={28} className="opacity-50" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      referrerPolicy="no-referrer"
+      className={`object-cover ${grayscale ? 'grayscale' : ''} ${className}`}
+    />
+  );
+};
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ÉLÉMENTS DE L'ASSISTANT (réutilisés par le formulaire de modification)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+export interface WizardStepDef {
+  id: number;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  fr: string;
+  ar: string;
+}
+
+export const RESERVATION_STEPS: WizardStepDef[] = [
+  { id: 1, icon: CalendarDays, fr: 'Dates & agences', ar: 'التواريخ والوكالات' },
+  { id: 2, icon: CarFront, fr: 'Véhicule', ar: 'المركبة' },
+  { id: 3, icon: ClipboardCheck, fr: 'Inspection', ar: 'الفحص' },
+  { id: 4, icon: User, fr: 'Client', ar: 'العميل' },
+  { id: 5, icon: Sparkles, fr: 'Options', ar: 'الخيارات' },
+  { id: 6, icon: Calculator, fr: 'Tarif & paiement', ar: 'السعر والدفع' },
+];
+
+/** En-tête de page de l'assistant. */
+export const WizardHeader: React.FC<{
+  lang: Language;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  title: string;
+  subtitle: string;
+  onBack: () => void;
+  badges?: React.ReactNode;
+}> = ({ lang, icon: Icon, title, subtitle, onBack, badges }) => (
+  <motion.header
+    initial={{ opacity: 0, y: -12 }}
+    animate={{ opacity: 1, y: 0 }}
+    transition={{ duration: 0.34 }}
+    className="ds-pagehead"
+  >
+    <span aria-hidden className="ds-pagehead-glow" />
+    <div className="relative flex items-start gap-4 min-w-0">
+      <span className="ds-pagehead-icon shrink-0"><Icon size={24} /></span>
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          onClick={onBack}
+          className="mb-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-saas-text-muted hover:text-saas-primary-via transition-colors"
+        >
+          <ArrowLeft size={13} className="rtl:rotate-180" /> {lang === 'ar' ? 'العودة' : 'Retour'}
+        </button>
+        <h1 className="ds-pagehead-title">{title}</h1>
+        <p className="ds-pagehead-sub">{subtitle}</p>
+        {badges && <div className="flex flex-wrap items-center gap-2 mt-3">{badges}</div>}
+      </div>
+    </div>
+  </motion.header>
+);
+
+/**
+ * Barre d'étapes. Une étape déjà franchie se rouvre d'un clic ; une étape à
+ * venir passe d'abord par la validation des précédentes (cf. `onSelect`).
+ */
+export const WizardStepper: React.FC<{
+  lang: Language;
+  steps: WizardStepDef[];
+  current: number;
+  onSelect?: (id: number) => void;
+}> = ({ lang, steps, current, onSelect }) => {
+  const T = useT(lang);
+  const currentIndex = Math.max(0, steps.findIndex(s => s.id === current));
+  const currentStep = steps[currentIndex];
+  return (
+    <nav aria-label={T('Étapes', 'الخطوات')} className="ds-card p-2.5 sm:p-3">
+      <ol className="flex items-center gap-1 sm:gap-2">
+        {steps.map((s, i) => {
+          const state = i < currentIndex ? 'done' : i === currentIndex ? 'current' : 'todo';
+          return (
+            <li key={s.id} className="flex flex-1 items-center gap-1 sm:gap-2 min-w-0 last:flex-none lg:last:flex-1">
+              <button
+                type="button"
+                onClick={() => onSelect?.(s.id)}
+                disabled={!onSelect}
+                aria-current={state === 'current' ? 'step' : undefined}
+                title={T(s.fr, s.ar)}
+                className={`flex items-center gap-2.5 min-w-0 rounded-xl p-1 sm:p-1.5 transition-colors ${
+                  onSelect ? 'hover:bg-saas-bg' : 'cursor-default'
+                }`}
+              >
+                <motion.span
+                  layout
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                    state === 'done'
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                      : state === 'current'
+                        ? 'border-transparent bg-linear-to-br from-saas-primary-start to-saas-primary-end text-white shadow-lg'
+                        : 'border-saas-border bg-saas-bg text-saas-text-muted'
+                  }`}
+                >
+                  {state === 'done' ? <Check size={16} strokeWidth={3} /> : <s.icon size={17} />}
+                </motion.span>
+                <span className="hidden xl:block min-w-0 text-start">
+                  <span className="block text-[10px] font-bold uppercase tracking-widest text-saas-text-muted">
+                    {T('Étape', 'الخطوة')} {i + 1}
+                  </span>
+                  <span className={`block truncate text-[13px] font-bold ${state === 'todo' ? 'text-saas-text-muted' : 'text-saas-text-main'}`}>
+                    {T(s.fr, s.ar)}
+                  </span>
+                </span>
+              </button>
+              {i < steps.length - 1 && (
+                <span className="relative h-0.5 flex-1 min-w-2 overflow-hidden rounded-full bg-saas-border">
+                  <motion.span
+                    initial={false}
+                    animate={{ scaleX: i < currentIndex ? 1 : 0 }}
+                    transition={{ duration: 0.35 }}
+                    style={{ transformOrigin: lang === 'ar' ? 'right' : 'left' }}
+                    className="absolute inset-0 bg-emerald-500/60"
+                  />
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {currentStep && (
+        <p className="xl:hidden mt-2 text-center text-[12px] font-bold text-saas-text-main">
+          <span className="text-saas-text-muted">{T('Étape', 'الخطوة')} {currentIndex + 1}/{steps.length} · </span>
+          {T(currentStep.fr, currentStep.ar)}
+        </p>
+      )}
+    </nav>
+  );
+};
+
+/** Barre de navigation collée en bas de l'écran : on n'a jamais à défiler pour avancer. */
+export const WizardNav: React.FC<{
+  left?: React.ReactNode;
+  center?: React.ReactNode;
+  right?: React.ReactNode;
+}> = ({ left, center, right }) => (
+  <div className="sticky bottom-3 z-30">
+    <div className="flex items-center justify-between gap-3 rounded-2xl border border-saas-border bg-saas-surface/95 p-2.5 sm:p-3 shadow-2xl backdrop-blur">
+      <div className="flex items-center gap-2 min-w-0">{left}</div>
+      {center && <div className="hidden md:block min-w-0 truncate text-center text-[12px] font-semibold text-saas-text-muted">{center}</div>}
+      <div className="flex items-center gap-2 min-w-0">{right}</div>
+    </div>
+  </div>
+);
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ASSISTANT DE CRÉATION
+   ══════════════════════════════════════════════════════════════════════════ */
 
 interface CreateReservationFormProps {
   lang: Language;
@@ -32,10 +274,15 @@ interface CreateReservationFormProps {
 }
 
 export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ lang, onBack, inspectionMode = false, initialData, user }) => {
+  const T = useT(lang);
   const [currentStep, setCurrentStep] = useState(inspectionMode ? 3 : 1);
   const [agencies, setAgencies] = useState<any[]>([]);
   const [isLoadingAgencies, setIsLoadingAgencies] = useState(true);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [stepError, setStepError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   // Load agencies from database on component mount
   useEffect(() => {
@@ -55,66 +302,6 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
 
     loadAgencies();
   }, []);
-
-  // When in inspection mode with initialData, map additionalServices and other data to step5
-  useEffect(() => {
-    if (inspectionMode && initialData) {
-      const services = (initialData as any).additionalServices;
-      const updates: any = {};
-      // Auto-select services
-      if (services && services.length > 0 && !formData.step5?.additionalServices?.length) {
-        updates.step5 = {
-          additionalServices: services
-        };
-      }
-      // Auto-select locations from step1
-      if (!formData.step1?.departureAgencyId && !formData.step1?.departureLocation) {
-        // First try to get from step1, then try direct properties
-        const departureLocation = (initialData as any).step1?.departureLocation || (initialData as any).departureLocation || '';
-        const returnLocation = (initialData as any).step1?.returnLocation || (initialData as any).returnLocation || departureLocation;
-        const departureDate = (initialData as any).step1?.departureDate || (initialData as any).departureDate || formData.step1?.departureDate;
-        const returnDate = (initialData as any).step1?.returnDate || (initialData as any).returnDate || formData.step1?.returnDate;
-        const departureTime = (initialData as any).step1?.departureTime || (initialData as any).departureTime || '';
-        const returnTime = (initialData as any).step1?.returnTime || (initialData as any).returnTime || '';
-        const departureAgencyId = (initialData as any).departure_agency_id || (initialData as any).departureAgencyId
-          || (initialData as any).step1?.departureAgencyId || (initialData as any).step1?.departureAgency || '';
-        const returnAgencyId = (initialData as any).return_agency_id || (initialData as any).returnAgencyId
-          || (initialData as any).step1?.returnAgencyId || (initialData as any).step1?.returnAgency || departureAgencyId;
-
-        updates.step1 = {
-          ...(formData.step1 || {}),
-          departureLocation,
-          returnLocation,
-          departureDate,
-          returnDate,
-          departureTime,
-          returnTime,
-          departureAgencyId,
-          returnAgencyId,
-          departureAgency: (initialData as any).step1?.departureAgency,
-          returnAgency: (initialData as any).step1?.returnAgency
-        };
-      }
-      // Auto-select car
-      if (!formData.step2?.selectedCar && (initialData as any).car) {
-        updates.step2 = {
-          selectedCar: (initialData as any).car
-        };
-      }
-      // Auto-select client
-      if (!formData.step4?.selectedClient && (initialData as any).client) {
-        updates.step4 = {
-          selectedClient: (initialData as any).client
-        };
-      }
-      if (Object.keys(updates).length > 0) {
-        setFormData(prev => ({
-          ...prev,
-          ...updates
-        }));
-      }
-    }
-  }, [inspectionMode, initialData]);
 
   const [formData, setFormData] = useState<ReservationWizardData>(() => ({
     step1: {
@@ -143,6 +330,52 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
     ...(initialData as unknown as Partial<ReservationWizardData> | undefined),
   }));
 
+  // When in inspection mode with initialData, map additionalServices and other data to step5
+  useEffect(() => {
+    if (inspectionMode && initialData) {
+      const seed = initialData as any;
+      const updates: any = {};
+      // Auto-select services
+      if (seed.additionalServices?.length > 0 && !formData.step5?.additionalServices?.length) {
+        updates.step5 = { additionalServices: seed.additionalServices };
+      }
+      // Auto-select locations from step1
+      if (!formData.step1?.departureAgencyId && !formData.step1?.departureLocation) {
+        const departureLocation = seed.step1?.departureLocation || seed.departureLocation || '';
+        const departureAgencyId = seed.departure_agency_id || seed.departureAgencyId
+          || seed.step1?.departureAgencyId || seed.step1?.departureAgency || '';
+        const returnAgencyId = seed.return_agency_id || seed.returnAgencyId
+          || seed.step1?.returnAgencyId || seed.step1?.returnAgency || departureAgencyId;
+
+        updates.step1 = {
+          ...(formData.step1 || {}),
+          departureLocation,
+          returnLocation: seed.step1?.returnLocation || seed.returnLocation || departureLocation,
+          departureDate: seed.step1?.departureDate || seed.departureDate || formData.step1?.departureDate,
+          returnDate: seed.step1?.returnDate || seed.returnDate || formData.step1?.returnDate,
+          departureTime: seed.step1?.departureTime || seed.departureTime || '',
+          returnTime: seed.step1?.returnTime || seed.returnTime || '',
+          departureAgencyId,
+          returnAgencyId,
+          departureAgency: seed.step1?.departureAgency,
+          returnAgency: seed.step1?.returnAgency
+        };
+      }
+      // Auto-select car
+      if (!formData.step2?.selectedCar && seed.car) {
+        updates.step2 = { selectedCar: seed.car };
+      }
+      // Auto-select client
+      if (!formData.step4?.selectedClient && seed.client) {
+        updates.step4 = { selectedClient: seed.client };
+      }
+      if (Object.keys(updates).length > 0) {
+        setFormData(prev => ({ ...prev, ...updates }));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspectionMode, initialData]);
+
   /**
    * L'inspection de départ décide du statut de la réservation.
    *
@@ -158,15 +391,55 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
     .some((item: any) => item?.checked);
   const resolvedStatus: 'pending' | 'confirmed' = isDepartureChecklistTouched ? 'confirmed' : 'pending';
 
-  const totalSteps = 6;
-  const steps = [
-    { id: 1, title: lang === 'fr' ? 'Dates & Lieux' : 'التواريخ والأماكن', icon: '📅' },
-    { id: 2, title: lang === 'fr' ? 'Sélection Véhicule' : 'اختيار المركبة', icon: '🚗' },
-    { id: 3, title: lang === 'fr' ? 'Inspection Départ' : 'فحص المغادرة', icon: '🔍' },
-    { id: 4, title: lang === 'fr' ? 'Client' : 'العميل', icon: '👤' },
-    { id: 5, title: lang === 'fr' ? 'Services Supplémentaires' : 'الخدمات الإضافية', icon: '🛠️' },
-    { id: 6, title: lang === 'fr' ? 'Tarification Finale' : 'التسعير النهائي', icon: '💰' }
-  ];
+  const totalSteps = RESERVATION_STEPS.length;
+  const stepDef = RESERVATION_STEPS.find(s => s.id === currentStep) || RESERVATION_STEPS[0];
+
+  /** Ce qui manque pour quitter une étape ; `null` quand elle est complète. */
+  const validateStep = (step: number): string | null => {
+    const s1 = formData.step1 || ({} as ReservationWizardData['step1']);
+    if (step === 1) {
+      if (!s1.departureDate || !s1.returnDate) {
+        return T('Renseignez la date de départ et la date de retour.', 'يرجى إدخال تاريخ المغادرة وتاريخ العودة.');
+      }
+      if (new Date(s1.returnDate) < new Date(s1.departureDate)) {
+        return T('La date de retour doit être postérieure ou égale à la date de départ.', 'يجب أن يكون تاريخ العودة بعد تاريخ المغادرة أو مساويًا له.');
+      }
+      if (!s1.departureAgencyId) {
+        return T("Choisissez l'agence de départ.", 'يرجى اختيار وكالة المغادرة.');
+      }
+    }
+    if (step === 2 && !formData.step2?.selectedCar) {
+      return T('Sélectionnez un véhicule disponible pour cette période.', 'يرجى اختيار مركبة متاحة لهذه الفترة.');
+    }
+    if (step === 4 && !formData.step4?.selectedClient) {
+      return T('Sélectionnez un client ou créez-en un nouveau.', 'يرجى اختيار عميل أو إنشاء عميل جديد.');
+    }
+    return null;
+  };
+
+  const scrollToTop = () => {
+    requestAnimationFrame(() => rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const goToStep = (target: number) => {
+    if (inspectionMode || target === currentStep) return;
+    if (target > currentStep) {
+      // Avancer exige que chaque étape intermédiaire soit complète : on
+      // s'arrête sur la première qui ne l'est pas, avec son message.
+      for (let s = currentStep; s < target; s++) {
+        const err = validateStep(s);
+        if (err) {
+          setStepError(err);
+          if (s !== currentStep) setCurrentStep(s);
+          scrollToTop();
+          return;
+        }
+      }
+    }
+    setStepError(null);
+    setCurrentStep(target);
+    scrollToTop();
+  };
 
   /**
    * Le mode inspection n'est pas un assistant : c'est un écran unique.
@@ -174,90 +447,78 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
    * La réservation existe déjà (dates, véhicule, client, tarif ont été fixés à
    * la création) ; seule la check-list de départ reste à saisir. Rejouer les
    * étapes services/tarification n'apporterait rien et laisserait l'utilisateur
-   * réécrire des montants déjà encaissés. Les deux gardes ci-dessous verrouillent
-   * la navigation même si un bouton « Suivant » réapparaissait un jour.
+   * réécrire des montants déjà encaissés. `goToStep` verrouille la navigation.
    */
-  const handleNext = () => {
-    if (inspectionMode) return;
-    if (currentStep < totalSteps) {
-      setCurrentStep(currentStep + 1);
-    }
-  };
+  const handleNext = () => goToStep(Math.min(totalSteps, currentStep + 1));
+  const handlePrevious = () => goToStep(Math.max(1, currentStep - 1));
 
-  const handlePrevious = () => {
-    if (inspectionMode) return;
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
+  // Un message d'étape devient caduc dès que l'utilisateur corrige la saisie.
+  useEffect(() => {
+    if (stepError && !validateStep(currentStep)) setStepError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.step1, formData.step2?.selectedCar, formData.step4?.selectedClient]);
 
   const handleSubmit = async () => {
+    if (submitting) return;
+    setSubmitError(null);
+
+    // Les étapes obligatoires sont revérifiées : on renvoie sur la première incomplète.
+    if (!(inspectionMode && initialData)) {
+      for (const s of [1, 2, 4]) {
+        const err = validateStep(s);
+        if (err) {
+          setStepError(err);
+          setCurrentStep(s);
+          scrollToTop();
+          return;
+        }
+      }
+    }
+
+    setSubmitting(true);
+    let inspectionWarning: string | null = null;
     try {
       // Les agences sont résolues par ID — le libellé affiché n'est qu'un texte.
       const departureAgency = agencies.find(a => a.id === formData.step1?.departureAgencyId);
       const returnAgency = agencies.find(a => a.id === formData.step1?.returnAgencyId) || departureAgency;
 
-      // Skip agency validation if inspectionMode (for both pending and accepted reservations)
-      if (!(inspectionMode && initialData)) {
-        if (!departureAgency || !returnAgency) {
-          alert(lang === 'fr' ? 'Veuillez sélectionner une agence de départ.' : 'يرجى اختيار وكالة المغادرة.');
-          return;
-        }
-
-        // Sans les deux dates, totalDays vaudrait NaN et l'insert échouerait sans message clair.
-        if (!formData.step1?.departureDate || !formData.step1?.returnDate) {
-          alert(lang === 'fr'
-            ? 'Veuillez renseigner la date de départ et la date de retour.'
-            : 'يرجى إدخال تاريخ المغادرة وتاريخ العودة.');
-          return;
-        }
-        if (new Date(formData.step1.returnDate) < new Date(formData.step1.departureDate)) {
-          alert(lang === 'fr'
-            ? 'La date de retour doit être postérieure ou égale à la date de départ.'
-            : 'يجب أن يكون تاريخ العودة بعد تاريخ المغادرة أو مساويًا له.');
-          return;
-        }
-      }
-
       // Une location commencée et rendue le même jour compte pour 1 jour, jamais 0.
-      const rawDays = Math.ceil(
-        (new Date(formData.step1?.returnDate || '').getTime() - new Date(formData.step1?.departureDate || '').getTime())
-        / (1000 * 60 * 60 * 24)
-      );
-      const totalDays = Number.isFinite(rawDays) ? Math.max(1, rawDays) : 1;
+      const totalDays = Math.max(1, rentalDays(formData.step1?.departureDate, formData.step1?.returnDate));
 
-      // Calculate total price
-      const step6 = formData.step6 || {};
+      const step6: any = formData.step6 || {};
       const totalPrice = step6.totalPrice || 0;
       const advancePayment = step6.advancePayment || 0;
       const deliveryFee = step6.deliveryFee || 0;
       const remainingPayment = Math.max(0, totalPrice - advancePayment);
+      // Caution désactivée ⇒ rien n'est demandé au client (0 plutôt que la caution du véhicule).
+      const cautionOn = step6.cautionEnabled !== false;
+      const cautionDzd = cautionOn
+        ? Number(step6.caution_amount_dzd ?? formData.step2?.selectedCar?.deposit ?? 0) || 0
+        : 0;
 
-      // Create reservation using ReservationsService
-      // Skip client/car validation if inspectionMode (for both pending and accepted reservations)
-      if (!(inspectionMode && initialData)) {
-        if (!formData.step4?.selectedClient?.id || !formData.step2?.selectedCar?.id || !departureAgency?.id || !returnAgency?.id) {
-          alert(lang === 'fr' ? 'Veuillez sélectionner un client, un véhicule et des agences valides.' : 'يرجى اختيار عميل ومركبة ووكالات صحيحة.');
-          return;
-        }
-      }
       let clientId = formData.step4?.selectedClient?.id || '';
       let carId = formData.step2?.selectedCar?.id || '';
       let departureAgencyId = departureAgency?.id || '';
       let returnAgencyId = returnAgency?.id || '';
       if (inspectionMode && initialData) {
-        clientId = (initialData as any)?.client?.id || '';
-        carId = (initialData as any)?.car?.id || '';
-        departureAgencyId = (initialData as any)?.departure_agency_id || (initialData as any)?.departureAgencyId || (initialData as any)?.step1?.departureAgency || '';
-        returnAgencyId = (initialData as any)?.return_agency_id || (initialData as any)?.returnAgencyId || (initialData as any)?.step1?.returnAgency || '';
-        // Block if any required UUID is missing
-        if (!clientId || !carId || !departureAgencyId || !returnAgencyId) {
-          alert(lang === 'fr' ? "Impossible de créer la réservation: données manquantes (client, véhicule ou agence)." : "لا يمكن إنشاء الحجز: بيانات مفقودة (عميل أو مركبة أو وكالة).");
-          return;
+        const seed = initialData as any;
+        clientId = seed?.client?.id || '';
+        carId = seed?.car?.id || '';
+        departureAgencyId = seed?.departure_agency_id || seed?.departureAgencyId || seed?.step1?.departureAgency || '';
+        returnAgencyId = seed?.return_agency_id || seed?.returnAgencyId || seed?.step1?.returnAgency || departureAgencyId;
+        if (!clientId || !carId || !departureAgencyId) {
+          throw new Error(T(
+            'Données manquantes sur la réservation (client, véhicule ou agence).',
+            'بيانات مفقودة في الحجز (العميل أو المركبة أو الوكالة).',
+          ));
         }
+      } else if (!clientId || !carId || !departureAgencyId || !returnAgencyId) {
+        throw new Error(T(
+          'Veuillez sélectionner un client, un véhicule et des agences valides.',
+          'يرجى اختيار عميل ومركبة ووكالات صحيحة.',
+        ));
       }
-      
-      // Use appropriate function based on mode
+
       let reservationId: string;
       if (inspectionMode && initialData) {
         // Écran d'inspection : la réservation est déjà tarifée. Comme les étapes
@@ -266,111 +527,70 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
         // l'avance et la devise de règlement. On n'écrit donc que le statut, qui
         // passe à 'confirmed' dès que la check-list de départ est remplie.
         reservationId = (initialData as any).id;
-        await ReservationsService.updateReservation(reservationId, {
-          status: resolvedStatus,
-        });
+        await ReservationsService.updateReservation(reservationId, { status: resolvedStatus });
       } else {
-        // Déclaré hors du `try` : le `catch` ci-dessous le référence pour le log.
-        // Le laisser à l'intérieur provoquait un ReferenceError qui masquait la
-        // vraie erreur d'insert.
+        // Nom complet de l'employé connecté, affiché comme « créé par ».
         let workerFullName: string | null = null;
-
-        // Create new reservation
-        try {
-          // Fetch worker's full name from database using email
-          if (user?.email) {
-            try {
-              console.log('🔍 Fetching worker by email:', user.email);
-              
-              const { data: workerData, error: workerError } = await supabase
-                .from('workers')
-                .select('full_name, email, username')
-                .eq('email', user.email)
-                .single();
-              
-              console.log('📦 Worker query result:', {
-                data: workerData,
-                error: workerError?.message
-              });
-              
-              if (!workerError && workerData) {
-                workerFullName = workerData.full_name;
-                console.log('✅ Successfully fetched worker full_name:', workerFullName);
-              } else {
-                console.log('⚠️ Could not fetch worker:', workerError?.message);
-                // Don't fall back to user.name (which might be email)
-              }
-            } catch (err: any) {
-              console.error('❌ Error fetching worker:', err);
-            }
+        if (user?.email) {
+          try {
+            const { data: workerData } = await supabase
+              .from('workers')
+              .select('full_name')
+              .eq('email', user.email)
+              .maybeSingle();
+            workerFullName = workerData?.full_name || null;
+          } catch (err) {
+            console.warn('Could not resolve worker name:', err);
           }
-          
-          console.log('Creating reservation with creator info:', {
-            userEmail: user?.email,
-            workerFullName: workerFullName
-          });
-          
-          const result = await ReservationsService.createReservation({
-            clientId,
-            carId,
-            departureDate: formData.step1?.departureDate || '',
-            departureTime: formData.step1?.departureTime || '',
-            departureAgencyId,
-            returnDate: formData.step1?.returnDate || '',
-            returnTime: formData.step1?.returnTime || '',
-            returnAgencyId,
-            pricePerDay: formData.step2?.selectedCar?.priceDay || 0,
-            priceWeek: formData.step2?.selectedCar?.priceWeek || 0,
-            priceMonth: formData.step2?.selectedCar?.priceMonth || 0,
-            totalDays: totalDays,
-            totalPrice: totalPrice,
-            deposit: formData.step2?.selectedCar?.deposit || 0,
-            advancePayment: advancePayment,
-            remainingPayment: remainingPayment,
-            // 'confirmed' si la check-list d'inspection a été remplie, sinon 'pending'.
-            status: resolvedStatus,
-            notes: formData.step6?.notes || '',
-            // Caution and Assurance fields
-            cautionAmountDzd: (formData.step6 as any)?.caution_amount_dzd || formData.step2?.selectedCar?.deposit || 0,
-            cautionCurrency: (formData.step6 as any)?.cautionCurrency || 'DZD',
-            euroRate: (formData.step6 as any)?.euroRate || DEFAULT_EUR_RATE,
-            // Devise de règlement + montants dans cette devise (les colonnes DZD restent la référence).
-            paymentCurrency: (formData.step6 as any)?.paymentCurrency || 'DZD',
-            totalPriceEur: (formData.step6 as any)?.totalPriceEur ?? null,
-            advancePaymentEur: (formData.step6 as any)?.advancePaymentEur ?? null,
-            remainingPaymentEur: (formData.step6 as any)?.remainingPaymentEur ?? null,
-            assuranceEnabled: (formData.step6 as any)?.assuranceEnabled || false,
-            assurancePercentage: (formData.step6 as any)?.assuranceEnabled
-              ? (formData.step6 as any)?.assurancePercentage !== ''
-                ? Number((formData.step6 as any)?.assurancePercentage)
-                : 0
-              : 0,
-            // Assurance de protection sélectionnée (snapshot nom + prix/jour)
-            protectionAssuranceId: formData.protectionAssurance?.id || null,
-            protectionAssuranceName: formData.protectionAssurance?.name || null,
-            protectionAssurancePrice: formData.protectionAssurance?.pricePerDay ?? null,
-            // Frais de livraison — le payeur est déduit de totalDays par un trigger DB.
-            deliveryFee,
-            // Le supplément « longue durée » n'est plus facturé au client : il est
-            // désormais géré côté propriétaire dans « Bénéfices par véhicule ».
-            longDurationFee: 0,
-            // Creator info - Only save name since User object doesn't have ID
-            createdBy: undefined,  // No user ID available in current auth system
-            createdByName: workerFullName || undefined,
-          });
-
-          reservationId = result.id;
-        } catch (creationError: any) {
-          console.error('❌ Error creating reservation with creator info:', {
-            error: creationError?.message,
-            details: creationError,
-            creatorData: {
-              createdBy: null,
-              createdByName: workerFullName
-            }
-          });
-          throw creationError;
         }
+
+        const result = await ReservationsService.createReservation({
+          clientId,
+          carId,
+          departureDate: formData.step1?.departureDate || '',
+          departureTime: formData.step1?.departureTime || '',
+          departureAgencyId,
+          returnDate: formData.step1?.returnDate || '',
+          returnTime: formData.step1?.returnTime || '',
+          returnAgencyId,
+          pricePerDay: formData.step2?.selectedCar?.priceDay || 0,
+          priceWeek: formData.step2?.selectedCar?.priceWeek || 0,
+          priceMonth: formData.step2?.selectedCar?.priceMonth || 0,
+          totalDays,
+          totalPrice,
+          deposit: cautionDzd,
+          advancePayment,
+          remainingPayment,
+          // 'confirmed' si la check-list d'inspection a été remplie, sinon 'pending'.
+          status: resolvedStatus,
+          // Les notes saisies à l'étape tarif (« Notes de paiement ») étaient perdues.
+          notes: step6.notes || step6.paymentNotes || '',
+          tvaApplied: !!step6.tvaApplied,
+          cautionAmountDzd: cautionDzd,
+          cautionCurrency: cautionOn ? (step6.cautionCurrency || 'DZD') : 'DZD',
+          euroRate: step6.euroRate || DEFAULT_EUR_RATE,
+          // Devise de règlement + montants dans cette devise (les colonnes DZD restent la référence).
+          paymentCurrency: step6.paymentCurrency || 'DZD',
+          totalPriceEur: step6.totalPriceEur ?? null,
+          advancePaymentEur: step6.advancePaymentEur ?? null,
+          remainingPaymentEur: step6.remainingPaymentEur ?? null,
+          assuranceEnabled: step6.assuranceEnabled || false,
+          assurancePercentage: step6.assuranceEnabled && step6.assurancePercentage !== ''
+            ? Number(step6.assurancePercentage) || 0
+            : 0,
+          // Assurance de protection sélectionnée (snapshot nom + prix/jour)
+          protectionAssuranceId: formData.protectionAssurance?.id || null,
+          protectionAssuranceName: formData.protectionAssurance?.name || null,
+          protectionAssurancePrice: formData.protectionAssurance?.pricePerDay ?? null,
+          // Frais de livraison — le payeur est déduit de totalDays par un trigger DB.
+          deliveryFee,
+          // Le supplément « longue durée » n'est plus facturé au client : il est
+          // désormais géré côté propriétaire dans « Bénéfices par véhicule ».
+          longDurationFee: 0,
+          createdBy: undefined,
+          createdByName: workerFullName || undefined,
+        });
+        reservationId = result.id;
 
         // L'avance doit exister comme paiement : sinon l'encaissé calculé par les
         // vues (calcPaid) diverge du champ `advance_payment` de la réservation.
@@ -380,158 +600,151 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
               reservationId,
               amount: advancePayment,
               paymentMethod: 'cash',
-              date: new Date().toISOString().split('T')[0],
-              note: lang === 'fr' ? 'Avance à la création' : 'دفعة أولى عند الإنشاء',
+              date: localISODate(),
+              note: T('Avance à la création', 'دفعة أولى عند الإنشاء'),
             });
           } catch (paymentError) {
             console.error('Error recording advance payment:', paymentError);
           }
         }
-      }
 
-      // Save selected services. En mode inspection, `step5` n'est qu'une recopie des
-      // services déjà rattachés à la réservation : les réécrire ne ferait que rejouer
-      // un delete/insert inutile.
-      // Les frais de livraison d'agence (aller / retour) sont enregistrés comme
-      // lignes de services (catégorie `livraison`) — cf. utils/agencyDelivery.
-      const selectedServices = [
-        ...(formData.step5?.additionalServices || []).filter(sv => !isAgencyDeliveryService(sv)),
-        ...deliverySelectionToServices(formData.step6?.agencyDelivery),
-      ];
-      if (!inspectionMode && selectedServices.length > 0) {
-        await ReservationsService.updateReservationServices(reservationId, selectedServices);
-      }
-
-      // Save departure inspection if present
-      const inspection = formData.step3?.departureInspection;
-      if (inspection) {
-        try {
-          // Determine agency_id: prefer explicit agency id from step1, else fallback to first agency
-          const agencyId = formData.step1?.departureAgencyId || formData.step1?.departureAgency || (agencies && agencies[0]?.id) || '';
-
-          // Check if a departure inspection already exists for this reservation
-          const existingDeparture = formData.departureInspection;
-          if (existingDeparture && existingDeparture.id) {
-            // Update existing inspection
-            await DatabaseService.updateVehicleInspection(existingDeparture.id, {
-              mileage: inspection.mileage || 0,
-              fuel_level: inspection.fuelLevel || 'full',
-              agency_id: agencyId,
-              exterior_front_photo: inspection.exteriorPhotos?.[0] || null,
-              exterior_rear_photo: inspection.exteriorPhotos?.[1] || null,
-              interior_photo: inspection.interiorPhotos?.[0] || null,
-              other_photos: inspection.other_photos || inspection.otherPhotos || [],
-              client_signature: inspection.signature || inspection.client_signature || null,
-              notes: inspection.notes || null,
-              date: inspection.date || new Date().toISOString().split('T')[0],
-              time: inspection.time || new Date().toTimeString().split(' ')[0]
-            });
-
-            // Save checklist responses for ALL items (store true/false)
-            const responses = (inspection.inspectionItems || []).map((it: any) => ({
-              inspection_id: existingDeparture.id,
-              checklist_item_id: it.id,
-              status: !!it.checked,
-              note: it.note || null
-            }));
-
-            if (responses.length > 0) {
-              await DatabaseService.upsertInspectionResponses(responses);
-            }
-
-            // Update car mileage
-            if (inspection.mileage && inspection.mileage > 0) {
-              await DatabaseService.updateCar(formData.step2.selectedCar.id, {
-                mileage: inspection.mileage
-              });
-            }
-          } else {
-            // Create new inspection if none exists
-            const createdInspection = await DatabaseService.createVehicleInspection({
-              reservation_id: reservationId,
-              type: 'departure',
-              mileage: inspection.mileage || 0,
-              fuel_level: inspection.fuelLevel || 'full',
-              agency_id: agencyId,
-              exterior_front_photo: inspection.exteriorPhotos?.[0] || null,
-              exterior_rear_photo: inspection.exteriorPhotos?.[1] || null,
-              interior_photo: inspection.interiorPhotos?.[0] || null,
-              other_photos: inspection.other_photos || inspection.otherPhotos || [],
-              client_signature: inspection.signature || inspection.client_signature || null,
-              notes: inspection.notes || null,
-              date: inspection.date || new Date().toISOString().split('T')[0],
-              time: inspection.time || new Date().toTimeString().split(' ')[0]
-            });
-
-            // Save checklist responses for ALL items (store true/false)
-            const responses = (inspection.inspectionItems || []).map((it: any) => ({
-              inspection_id: createdInspection.id,
-              checklist_item_id: it.id,
-              status: !!it.checked,
-              note: it.note || null
-            }));
-
-            if (responses.length > 0) {
-              await DatabaseService.upsertInspectionResponses(responses);
-            }
-
-            // Update car mileage
-            if (inspection.mileage && inspection.mileage > 0) {
-              await DatabaseService.updateCar(formData.step2.selectedCar.id, {
-                mileage: inspection.mileage
-              });
-            }
-          }
-        } catch (err) {
-          console.error('Error saving inspection:', err);
+        // Services choisis + frais de livraison d'agence (lignes de catégorie
+        // `livraison`, cf. utils/agencyDelivery). En mode inspection, `step5` n'est
+        // qu'une recopie des services déjà rattachés : on ne les réécrit pas.
+        const selectedServices = [
+          ...(formData.step5?.additionalServices || []).filter(sv => !isAgencyDeliveryService(sv)),
+          ...deliverySelectionToServices(formData.step6?.agencyDelivery),
+        ];
+        if (selectedServices.length > 0) {
+          await ReservationsService.updateReservationServices(reservationId, selectedServices);
         }
       }
 
-      // Confirmation visible avant de rendre la main au planificateur (qui recharge la liste).
-      // Le message annonce le statut réellement enregistré, pour que l'utilisateur
-      // comprenne pourquoi la réservation apparaît « En attente » plutôt que « Confirmée ».
+      // Inspection de départ
+      const inspection: any = formData.step3?.departureInspection;
+      if (inspection) {
+        try {
+          const agencyId = inspection.agencyId || formData.step1?.departureAgencyId
+            || formData.step1?.departureAgency || departureAgencyId || agencies[0]?.id || null;
+          const record = {
+            mileage: inspection.mileage || 0,
+            fuel_level: inspection.fuelLevel || 'full',
+            agency_id: agencyId,
+            exterior_front_photo: inspection.exteriorFrontPhoto || inspection.exteriorPhotos?.[0] || null,
+            exterior_rear_photo: inspection.exteriorRearPhoto || inspection.exteriorPhotos?.[1] || null,
+            interior_photo: inspection.interiorPhotos?.[0] || null,
+            other_photos: inspection.otherPhotos || inspection.other_photos || [],
+            client_signature: inspection.signature || inspection.client_signature || null,
+            notes: inspection.notes || null,
+            date: inspection.date || localISODate(),
+            time: inspection.time || localTime(),
+          };
+
+          const existingDeparture = (formData as any).departureInspection;
+          let inspectionId: string;
+          if (existingDeparture?.id && UUID_RE.test(existingDeparture.id)) {
+            await DatabaseService.updateVehicleInspection(existingDeparture.id, record);
+            inspectionId = existingDeparture.id;
+          } else {
+            const created = await DatabaseService.createVehicleInspection({
+              reservation_id: reservationId,
+              type: 'departure',
+              ...record,
+            });
+            inspectionId = created.id;
+          }
+
+          // Réponses de la check-list (cochées ET décochées) — seuls les points
+          // de la liste maître (UUID) existent en base.
+          const responses = (inspection.inspectionItems || [])
+            .filter((it: any) => UUID_RE.test(String(it.id)))
+            .map((it: any) => ({
+              inspection_id: inspectionId,
+              checklist_item_id: it.id,
+              status: !!it.checked,
+              note: it.note || null,
+            }));
+          if (responses.length > 0) {
+            await DatabaseService.upsertInspectionResponses(responses);
+          }
+
+          // Le compteur relevé au départ devient le kilométrage du véhicule.
+          if (carId && inspection.mileage && inspection.mileage > 0) {
+            await DatabaseService.updateCar(carId, { mileage: inspection.mileage });
+          }
+        } catch (err: any) {
+          console.error('Error saving inspection:', err);
+          inspectionWarning = T(
+            `L'inspection de départ n'a pas pu être enregistrée (${err?.message || err}). Refaites-la depuis le planificateur.`,
+            `تعذر حفظ فحص المغادرة (${err?.message || err}). أعد الفحص من المخطط.`,
+          );
+        }
+      }
+
+      if (inspectionWarning) {
+        // La réservation existe : on prévient, sans bloquer le retour au planificateur.
+        setSubmitError(inspectionWarning);
+      }
+
+      // Confirmation visible avant de rendre la main au planificateur (qui recharge
+      // la liste). Le message annonce le statut réellement enregistré.
       const savedAsConfirmed = resolvedStatus === 'confirmed';
       setSuccessMessage(
         inspectionMode && initialData
           ? savedAsConfirmed
-            ? (lang === 'fr' ? '✅ Réservation confirmée avec succès' : '✅ تم تأكيد الحجز بنجاح')
-            : (lang === 'fr' ? '⏳ Réservation enregistrée en attente (inspection non remplie)' : '⏳ تم حفظ الحجز قيد الانتظار (لم يتم ملء الفحص)')
+            ? T('Réservation confirmée avec succès', 'تم تأكيد الحجز بنجاح')
+            : T('Réservation enregistrée en attente (inspection non remplie)', 'تم حفظ الحجز قيد الانتظار (لم يتم ملء الفحص)')
           : savedAsConfirmed
-            ? (lang === 'fr' ? '✅ Réservation créée et confirmée' : '✅ تم إنشاء الحجز وتأكيده')
-            : (lang === 'fr' ? '⏳ Réservation créée en attente (inspection non remplie)' : '⏳ تم إنشاء الحجز قيد الانتظار (لم يتم ملء الفحص)')
+            ? T('Réservation créée et confirmée', 'تم إنشاء الحجز وتأكيده')
+            : T('Réservation créée — en attente d’inspection', 'تم إنشاء الحجز — في انتظار الفحص')
       );
-      setTimeout(onBack, 1200);
+      setTimeout(onBack, inspectionWarning ? 3500 : 1200);
     } catch (err: any) {
-      console.error('❌ Error ' + (inspectionMode && initialData ? 'updating' : 'creating') + ' reservation:', {
-        message: err?.message,
-        error: err,
-        stack: err?.stack
-      });
-      alert(lang === 'fr' ? `Erreur: ${err.message}` : `خطأ: ${err.message}`);
+      console.error('Error ' + (inspectionMode && initialData ? 'updating' : 'creating') + ' reservation:', err);
+      setSubmitError(`${T('Enregistrement impossible', 'تعذر الحفظ')} : ${err?.message || err}`);
+      setSubmitting(false);
     }
   };
 
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>, field: string) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const result = e.target?.result as string;
-        setFormData(prev => ({
-          ...prev,
-          step4: {
-            ...prev.step4!,
-            [field]: result
-          }
-        }));
-      };
-      reader.readAsDataURL(file);
-    }
-  };
+  /* ── Rendu ──────────────────────────────────────────────────────────────── */
+
+  const s1 = formData.step1 || ({} as ReservationWizardData['step1']);
+  const days = rentalDays(s1.departureDate, s1.returnDate);
+  const car = formData.step2?.selectedCar || (formData as any).car;
+  const client = formData.step4?.selectedClient || (formData as any).client;
+  const departureAgencyName = agencyById(agencies, s1.departureAgencyId)?.name || s1.departureLocation;
+  const checked = (formData.step3?.departureInspection?.inspectionItems || []).filter((i: any) => i?.checked).length;
+  const totalChecks = (formData.step3?.departureInspection?.inspectionItems || []).length;
+  const isLastStep = currentStep === totalSteps;
+
+  const summary: { step: number; icon: typeof User; label: string; value: string; sub?: string; ok: boolean }[] = [
+    {
+      step: 1, icon: CalendarDays, label: T('Période', 'الفترة'),
+      value: days > 0 ? `${days} ${T(days > 1 ? 'jours' : 'jour', 'يوم')}` : T('À définir', 'غير محدد'),
+      sub: s1.departureDate ? `${fmtDay(s1.departureDate)}${s1.returnDate ? ` → ${fmtDay(s1.returnDate)}` : ''}` : departureAgencyName,
+      ok: !validateStep(1),
+    },
+    {
+      step: 2, icon: CarFront, label: T('Véhicule', 'المركبة'),
+      value: car ? `${car.brand} ${car.model}` : T('À choisir', 'غير محدد'),
+      sub: car?.registration, ok: !!car,
+    },
+    {
+      step: 3, icon: ClipboardCheck, label: T('Inspection', 'الفحص'),
+      value: checked > 0 ? `${checked}/${totalChecks} ${T('points', 'نقاط')}` : T('Non faite', 'لم يتم'),
+      sub: checked > 0 ? T('Sera confirmée', 'سيتم التأكيد') : T('Restera en attente', 'سيبقى قيد الانتظار'),
+      ok: checked > 0,
+    },
+    {
+      step: 4, icon: User, label: T('Client', 'العميل'),
+      value: client ? `${client.firstName} ${client.lastName}` : T('À choisir', 'غير محدد'),
+      sub: client?.phone, ok: !!client,
+    },
+  ];
 
   return (
-    <div className="space-y-8">
-      {/* Toast de succès — affiché juste avant le retour au planificateur */}
+    <div ref={rootRef} className="space-y-5 scroll-mt-24">
+      {/* Confirmation — affichée juste avant le retour au planificateur */}
       <AnimatePresence>
         {successMessage && (
           <motion.div
@@ -539,187 +752,167 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
             role="status"
-            className="fixed top-6 left-1/2 -translate-x-1/2 z-[100] bg-green-600 text-white px-6 py-3.5 rounded-2xl shadow-2xl font-bold text-sm"
+            className="fixed top-5 inset-x-0 z-[100] flex justify-center px-4 pointer-events-none"
           >
-            {successMessage}
+            <div className="ds-notice ds-notice-success shadow-2xl !w-auto max-w-lg">
+              <CheckCircle2 size={18} className="shrink-0" />
+              <span className="font-bold">{successMessage}</span>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Header */}
-      <div className="bg-gradient-to-r from-blue-600 to-purple-600 rounded-2xl p-6 text-white">
-        <div className="flex items-center justify-between">
-          <button
-            onClick={onBack}
-            className="flex items-center gap-2 text-white hover:text-blue-200 font-bold"
-          >
-            <ArrowLeft className="w-5 h-5" />
-            {lang === 'fr' ? 'Retour' : 'العودة'}
-          </button>
-          <div>
-            <h2 className="text-3xl font-black text-white uppercase tracking-tighter">
-              {inspectionMode
-                ? `🔍 ${lang === 'fr' ? 'Inspection de Départ' : 'فحص المغادرة'}`
-                : `➕ ${lang === 'fr' ? 'Nouvelle Réservation' : 'حجز جديد'}`}
-            </h2>
-            <p className="text-white font-bold uppercase text-[10px] tracking-widest">
-              {inspectionMode
-                ? (lang === 'fr'
-                    ? 'Remplissez la check-list puis enregistrez pour confirmer'
-                    : 'املأ قائمة الفحص ثم احفظ للتأكيد')
-                : `${lang === 'fr' ? 'Étape' : 'الخطوة'} ${currentStep} ${lang === 'fr' ? 'sur' : 'من'} 6`}
-            </p>
-          </div>
-        </div>
-      </div>
+      <WizardHeader
+        lang={lang}
+        icon={inspectionMode ? ClipboardCheck : CalendarPlus}
+        title={inspectionMode ? T('Inspection de départ', 'فحص المغادرة') : T('Nouvelle réservation', 'حجز جديد')}
+        subtitle={inspectionMode
+          ? T('Remplissez la check-list puis enregistrez pour confirmer', 'املأ قائمة الفحص ثم احفظ للتأكيد')
+          : `${T('Étape', 'الخطوة')} ${currentStep}/${totalSteps} · ${T(stepDef.fr, stepDef.ar)}`}
+        onBack={onBack}
+        badges={inspectionMode && initialData ? (
+          <>
+            {client && <Badge tone="neutral" icon={User}>{client.firstName} {client.lastName}</Badge>}
+            {car && <Badge tone="neutral" icon={CarFront}>{car.brand} {car.model}</Badge>}
+            {s1.departureDate && <Badge tone="neutral" icon={CalendarDays}>{fmtDay(s1.departureDate)} → {fmtDay(s1.returnDate)}</Badge>}
+          </>
+        ) : undefined}
+      />
 
-      {/* Progress Bar — sans objet en mode inspection : il n'y a qu'un seul écran. */}
       {!inspectionMode && (
-        <div className="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-          <div className="flex items-center justify-between mb-4">
-            {steps.map((step) => (
-              <div key={step.id} className="flex flex-col items-center flex-1">
-                <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg mb-2 transition-colors ${
-                  step.id < currentStep ? 'bg-green-500 text-white' :
-                  step.id === currentStep ? 'bg-blue-500 text-white' :
-                  'bg-slate-200 text-slate-500'
+        <>
+          <WizardStepper lang={lang} steps={RESERVATION_STEPS} current={currentStep} onSelect={goToStep} />
+
+          {/* Récapitulatif vivant : ce qui est déjà choisi, cliquable pour y revenir. */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {summary.map(item => (
+              <button
+                key={item.step}
+                type="button"
+                onClick={() => goToStep(item.step)}
+                className={`ds-well p-3 text-start flex items-start gap-2.5 min-w-0 transition-shadow hover:ring-1 hover:ring-saas-primary-via/30 ${
+                  item.step === currentStep ? 'ring-1 ring-saas-primary-via/60' : ''
+                }`}
+              >
+                <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                  item.ok ? 'bg-emerald-500/15 text-emerald-400' : 'bg-saas-surface text-saas-text-muted'
                 }`}>
-                  {step.id < currentStep ? <CheckCircle className="w-6 h-6" /> : step.icon}
-                </div>
-                <p className={`text-xs font-bold text-center ${
-                  step.id <= currentStep ? 'text-slate-900' : 'text-slate-500'
-                }`}>
-                  {step.title}
-                </p>
-              </div>
+                  {item.ok ? <Check size={14} strokeWidth={3} /> : <item.icon size={14} />}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{item.label}</span>
+                  <span className={`block truncate text-[13px] font-bold ${item.ok ? 'text-saas-text-main' : 'text-saas-text-muted'}`}>{item.value}</span>
+                  {item.sub && <span className="block truncate text-[11px] text-saas-text-muted">{item.sub}</span>}
+                </span>
+              </button>
             ))}
           </div>
-          <div className="w-full bg-slate-200 rounded-full h-2">
-            <div
-              className="bg-gradient-to-r from-blue-500 to-purple-500 h-2 rounded-full transition-all duration-300"
-              style={{ width: `${(currentStep / totalSteps) * 100}%` }}
-            />
-          </div>
-        </div>
+        </>
       )}
 
-      {/* Step Content */}
+      <AnimatePresence>
+        {stepError && (
+          <Notice tone="warning" icon={AlertTriangle}>{stepError}</Notice>
+        )}
+      </AnimatePresence>
+
+      {/* Contenu de l'étape */}
       <AnimatePresence mode="wait">
         <motion.div
           key={currentStep}
-          initial={{ opacity: 0, x: 20 }}
+          initial={{ opacity: 0, x: lang === 'ar' ? -16 : 16 }}
           animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -20 }}
-          transition={{ duration: 0.3 }}
-          className="bg-white rounded-2xl shadow-lg border border-slate-200"
+          exit={{ opacity: 0, x: lang === 'ar' ? 16 : -16 }}
+          transition={{ duration: 0.22 }}
         >
-          <div className="p-8">
-            {currentStep === 1 && <Step1DatesLocations lang={lang} formData={formData} setFormData={setFormData} agencies={agencies} isLoadingAgencies={isLoadingAgencies} inspectionMode={inspectionMode} initialData={initialData} />}
-            {currentStep === 2 && <Step2VehicleSelection lang={lang} formData={formData} setFormData={setFormData} />}
-            {currentStep === 3 && <Step3DepartureInspection lang={lang} formData={formData} setFormData={setFormData} />}
-            {currentStep === 4 && <Step4ClientSelection lang={lang} formData={formData} setFormData={setFormData} />}
-            {currentStep === 5 && <Step5AdditionalServices lang={lang} formData={formData} setFormData={setFormData} />}
-            {currentStep === 6 && <Step6FinalPricing lang={lang} formData={formData} setFormData={setFormData} inspectionMode={inspectionMode} initialData={initialData} agencies={agencies} />}
-          </div>
+          {currentStep === 1 && <Step1DatesLocations lang={lang} formData={formData} setFormData={setFormData} agencies={agencies} isLoadingAgencies={isLoadingAgencies} inspectionMode={inspectionMode} initialData={initialData} />}
+          {currentStep === 2 && <Step2VehicleSelection lang={lang} formData={formData} setFormData={setFormData} />}
+          {currentStep === 3 && <Step3DepartureInspection lang={lang} formData={formData} setFormData={setFormData} agencies={agencies} />}
+          {currentStep === 4 && <Step4ClientSelection lang={lang} formData={formData} setFormData={setFormData} />}
+          {currentStep === 5 && (
+            <div className="space-y-5">
+              <StepHeader
+                icon={Sparkles}
+                title={T('Options de la location', 'خيارات الكراء')}
+                subtitle={T('Protection, services et chauffeur : tout est facultatif.', 'الحماية والخدمات والسائق: كلها اختيارية.')}
+              />
+              <Step5ProtectionAssurance lang={lang} formData={formData} setFormData={setFormData} />
+              <Step5AdditionalServices lang={lang} formData={formData} setFormData={setFormData} showHeader={false} />
+            </div>
+          )}
+          {currentStep === 6 && <Step6FinalPricing lang={lang} formData={formData} setFormData={setFormData} inspectionMode={inspectionMode} initialData={initialData} agencies={agencies} />}
         </motion.div>
       </AnimatePresence>
 
       {/* Statut résultant — annoncé avant la soumission pour éviter la surprise. */}
-      {(inspectionMode || currentStep === totalSteps) && (
-        <div
-          className={`rounded-2xl p-5 border-2 ${
-            resolvedStatus === 'confirmed'
-              ? 'bg-green-50 border-green-300'
-              : 'bg-amber-50 border-amber-300'
-          }`}
-        >
-          <p className={`font-black text-sm ${resolvedStatus === 'confirmed' ? 'text-green-900' : 'text-amber-900'}`}>
+      {(inspectionMode || isLastStep) && (
+        <Notice tone={resolvedStatus === 'confirmed' ? 'success' : 'warning'} icon={resolvedStatus === 'confirmed' ? CheckCircle2 : Hourglass}>
+          <span className="font-bold">
             {resolvedStatus === 'confirmed'
-              ? (lang === 'fr' ? '✅ Statut : Confirmée' : '✅ الحالة: مؤكد')
-              : (lang === 'fr' ? '⏳ Statut : En attente' : '⏳ الحالة: قيد الانتظار')}
-          </p>
-          <p className={`text-xs font-bold mt-1 ${resolvedStatus === 'confirmed' ? 'text-green-700' : 'text-amber-700'}`}>
+              ? T('Statut à l’enregistrement : Confirmée', 'الحالة عند الحفظ: مؤكد')
+              : T('Statut à l’enregistrement : En attente', 'الحالة عند الحفظ: قيد الانتظار')}
+          </span>
+          <span className="block mt-0.5 opacity-90">
             {resolvedStatus === 'confirmed'
-              ? (lang === 'fr'
-                  ? 'La check-list d\'inspection de départ a été remplie : la réservation sera enregistrée comme confirmée.'
-                  : 'تم ملء قائمة فحص المغادرة: سيتم حفظ الحجز كمؤكد.')
-              : (lang === 'fr'
-                  ? 'Cochez au moins un point de la check-list d\'inspection pour pouvoir enregistrer : la réservation restera en attente jusque-là.'
-                  : 'حدد عنصرًا واحدًا على الأقل من قائمة الفحص لتتمكن من الحفظ: سيبقى الحجز قيد الانتظار حتى ذلك الحين.')}
-          </p>
-        </div>
+              ? T("La check-list d'inspection de départ est remplie : la réservation sera confirmée.", 'تم ملء قائمة فحص المغادرة: سيتم تأكيد الحجز.')
+              : inspectionMode
+                ? T("Cochez au moins un point de la check-list pour enregistrer l'inspection et confirmer la réservation.", 'حدد عنصرًا واحدًا على الأقل من قائمة الفحص لحفظ الفحص وتأكيد الحجز.')
+                : T("Aucun point de la check-list n'est coché : la réservation restera en attente jusqu'à l'inspection (étape 3, ou plus tard depuis le planificateur).", 'لم يتم تحديد أي عنصر من قائمة الفحص: سيبقى الحجز قيد الانتظار حتى الفحص (الخطوة 3 أو لاحقًا من المخطط).')}
+          </span>
+        </Notice>
       )}
 
-      {/* Navigation Buttons */}
+      <AnimatePresence>
+        {submitError && <Notice tone="error" icon={AlertTriangle}>{submitError}</Notice>}
+      </AnimatePresence>
+
+      {/* Navigation */}
       {inspectionMode ? (
         // Écran unique : pas de « Suivant ». Enregistrer fait passer la réservation
         // en 'confirmed', d'où le verrou tant qu'aucun point n'est coché.
-        <div className="flex justify-between">
-          <button
-            onClick={onBack}
-            className="flex items-center gap-2 px-6 py-3 rounded-lg font-bold bg-slate-600 hover:bg-slate-700 text-white transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-          </button>
-
-          <button
-            onClick={handleSubmit}
-            disabled={!isDepartureChecklistTouched}
-            title={
-              isDepartureChecklistTouched
-                ? undefined
-                : (lang === 'fr'
-                    ? 'Cochez au moins un point de la check-list pour enregistrer l\'inspection.'
-                    : 'حدد عنصرًا واحدًا على الأقل من قائمة الفحص لحفظ الفحص.')
-            }
-            className={`flex items-center gap-2 px-6 py-3 rounded-lg font-bold transition-colors ${
-              isDepartureChecklistTouched
-                ? 'bg-green-600 hover:bg-green-700 text-white'
-                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-            }`}
-          >
-            ✅ {lang === 'fr' ? 'Enregistrer et confirmer' : 'حفظ وتأكيد'}
-          </button>
-        </div>
-      ) : (
-        <div className="flex justify-between">
-          <button
-            onClick={handlePrevious}
-            disabled={currentStep === 1}
-            className={`flex items-center gap-2 px-6 py-3 rounded-lg font-bold transition-colors ${
-              currentStep === 1
-                ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                : 'bg-slate-600 hover:bg-slate-700 text-white'
-            }`}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            {lang === 'fr' ? 'Précédent' : 'السابق'}
-          </button>
-
-          {currentStep < totalSteps ? (
-            <button
-              onClick={handleNext}
-              className="btn-saas-primary"
-            >
-              {lang === 'fr' ? 'Suivant' : 'التالي'}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
+        <WizardNav
+          left={<Button variant="secondary" icon={X} onClick={onBack} disabled={submitting}>{T('Annuler', 'إلغاء')}</Button>}
+          center={totalChecks > 0 ? `${checked}/${totalChecks} ${T('points contrôlés', 'نقاط مفحوصة')}` : undefined}
+          right={
+            <Button
+              variant="success"
+              icon={CheckCircle2}
               onClick={handleSubmit}
-              className="btn-saas-primary flex items-center gap-2"
+              loading={submitting}
+              disabled={!isDepartureChecklistTouched}
+              title={isDepartureChecklistTouched ? undefined : T("Cochez au moins un point de la check-list pour enregistrer l'inspection.", 'حدد عنصرًا واحدًا على الأقل من قائمة الفحص لحفظ الفحص.')}
             >
-              ✅ {lang === 'fr' ? 'Créer Réservation' : 'إنشاء الحجز'}
-            </button>
+              {T('Enregistrer et confirmer', 'حفظ وتأكيد')}
+            </Button>
+          }
+        />
+      ) : (
+        <WizardNav
+          left={
+            <Button variant="secondary" icon={ArrowLeft} onClick={handlePrevious} disabled={currentStep === 1 || submitting} className="[&_svg]:rtl:rotate-180">
+              <span className="hidden sm:inline">{T('Précédent', 'السابق')}</span>
+            </Button>
+          }
+          center={`${T('Étape', 'الخطوة')} ${currentStep}/${totalSteps} · ${T(stepDef.fr, stepDef.ar)}`}
+          right={isLastStep ? (
+            <Button variant="success" icon={CheckCircle2} onClick={handleSubmit} loading={submitting}>
+              {T('Créer la réservation', 'إنشاء الحجز')}
+            </Button>
+          ) : (
+            <Button variant="primary" iconRight={ArrowRight} onClick={handleNext} className="[&_svg]:rtl:rotate-180">
+              {T('Suivant', 'التالي')}
+            </Button>
           )}
-        </div>
+        />
       )}
     </div>
   );
 };
 
-// Step 1: Dates & Locations
+/* ══════════════════════════════════════════════════════════════════════════
+   ÉTAPE 1 — DATES ET AGENCES
+   ══════════════════════════════════════════════════════════════════════════ */
+
 export const Step1DatesLocations: React.FC<{
   lang: Language;
   formData: ReservationWizardData;
@@ -728,1336 +921,1002 @@ export const Step1DatesLocations: React.FC<{
   isLoadingAgencies: boolean;
   inspectionMode?: boolean;
   initialData?: Partial<ReservationDetails>;
-}> = ({ lang, formData, setFormData, agencies, isLoadingAgencies, inspectionMode = false, initialData }) => {
-  const [showReturnLocation, setShowReturnLocation] = useState(false);
+}> = ({ lang, formData, setFormData, agencies, isLoadingAgencies }) => {
+  const T = useT(lang);
+  const s1 = formData.step1 || ({} as ReservationWizardData['step1']);
+  const [differentReturn, setDifferentReturn] = useState(
+    !!s1.returnAgencyId && s1.returnAgencyId !== s1.departureAgencyId,
+  );
+  const set = (patch: Partial<ReservationWizardData['step1']>) =>
+    setFormData(prev => ({ ...prev, step1: { ...prev.step1, ...patch } }));
+
+  const days = rentalDays(s1.departureDate, s1.returnDate);
+  const invalidRange = !!s1.departureDate && !!s1.returnDate && new Date(s1.returnDate) < new Date(s1.departureDate);
+
+  const pickAgency = (field: 'departure' | 'return', id: string) => {
+    // On stocke l'ID (source de vérité) ; le libellé ne sert qu'à l'affichage.
+    const agency = agencyById(agencies, id);
+    const label = agency ? (agency.name || agency.address || '') : '';
+    set(field === 'departure'
+      ? { departureAgencyId: id, departureLocation: label }
+      : { returnAgencyId: id, returnLocation: label });
+  };
+
+  const agencyOptions = (
+    <>
+      <option value="">
+        {isLoadingAgencies ? T('Chargement…', 'جاري التحميل…') : T('Sélectionner une agence…', 'اختر وكالة…')}
+      </option>
+      {agencies.map(agency => (
+        <option key={agency.id} value={agency.id}>
+          {agency.name}{agency.city ? ` — ${agency.city}` : agency.address ? ` — ${agency.address}` : ''}
+        </option>
+      ))}
+    </>
+  );
+
+  const weeks = Math.floor(days / 7);
+  const extraDays = days % 7;
 
   return (
-    <div className="space-y-8">
-      <h3 className="text-2xl font-black text-slate-900">
-        📅 {lang === 'fr' ? 'Dates et Lieux de Location' : 'تواريخ وأماكن التأجير'}
-      </h3>
+    <div className="space-y-5">
+      <StepHeader
+        icon={CalendarDays}
+        title={T('Dates et agences', 'التواريخ والوكالات')}
+        subtitle={T('Quand et où le client prend puis rend le véhicule.', 'متى وأين يستلم العميل المركبة ويعيدها.')}
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Departure */}
-        <div className="space-y-4">
-          <h4 className="text-lg font-black text-green-700 flex items-center gap-2">
-            <MapPin className="w-5 h-5" />
-            {lang === 'fr' ? 'Départ' : 'المغادرة'}
-          </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block font-bold text-slate-900 mb-2">
-                📅 {lang === 'fr' ? 'Date' : 'التاريخ'}
-              </label>
-              <input
-                type="date"
-                value={formData.step1?.departureDate || ''}
-                onChange={(e) => setFormData(prev => ({
-                  ...prev,
-                  step1: { ...prev.step1!, departureDate: e.target.value }
-                }))}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-              />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <Section title={T('Départ', 'المغادرة')} icon={KeyRound}>
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={T('Date de départ', 'تاريخ المغادرة')} required>
+                <Input
+                  type="date"
+                  value={s1.departureDate || ''}
+                  onChange={e => set({ departureDate: e.target.value })}
+                />
+              </Field>
+              <Field label={T('Heure', 'الوقت')}>
+                <Input type="time" value={s1.departureTime || ''} onChange={e => set({ departureTime: e.target.value })} />
+              </Field>
             </div>
-            <div>
-              <label className="block font-bold text-slate-900 mb-2">
-                🕐 {lang === 'fr' ? 'Heure' : 'الوقت'}
-              </label>
-              <input
-                type="time"
-                value={formData.step1?.departureTime || ''}
-                onChange={(e) => setFormData(prev => ({
-                  ...prev,
-                  step1: { ...prev.step1!, departureTime: e.target.value }
-                }))}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block font-bold text-slate-900 mb-2">
-              📍 {lang === 'fr' ? 'Lieu de Prise en Charge' : 'مكان الاستلام'}
-            </label>
-            {inspectionMode && initialData && initialData.status === 'accepted' ? (
-              <div className="w-full p-3 border border-slate-200 rounded-lg bg-slate-100 text-lg font-bold text-slate-900">
-                {(() => {
-                  if (!agencies || agencies.length === 0) {
-                    return 'Erreur: agences non chargées.';
-                  }
-                  // La réservation vient de la DB : ses champs sont en snake_case.
-                  const seed = initialData as any;
-                  const selectedClient = formData.step4?.selectedClient as any;
-                  let agencyId = seed.departure_agency_id || seed.departureAgencyId;
-                  // Only fallback if agencyId is truly missing
-                  if (!agencyId) {
-                    if (seed.client && (seed.client.agencyId || seed.client.agency_id)) {
-                      agencyId = seed.client.agencyId || seed.client.agency_id;
-                    } else if (selectedClient && (selectedClient.agencyId || selectedClient.agency_id)) {
-                      agencyId = selectedClient.agencyId || selectedClient.agency_id;
-                    }
-                  }
-                  if (agencyId) {
-                    const agency = agencies.find(a => a.id === agencyId);
-                    return agency ? `${agency.name}${agency.address ? ' - ' + agency.address : ''}` : `Erreur: agence non trouvée (ID: ${agencyId})`;
-                  }
-                  return 'Erreur: ID agence non spécifié.';
-                })()}
-              </div>
-            ) : (
-              <select
-                value={formData.step1?.departureAgencyId || ''}
-                onChange={(e) => {
-                  // On stocke l'ID (source de vérité) ; le libellé ne sert qu'à l'affichage.
-                  const agency = agencies.find(a => a.id === e.target.value);
-                  setFormData(prev => ({
-                    ...prev,
-                    step1: {
-                      ...prev.step1,
-                      departureAgencyId: e.target.value,
-                      departureLocation: agency ? (agency.name || agency.address || '') : '',
-                    }
-                  }));
-                }}
+            <Field label={T('Agence de départ', 'وكالة المغادرة')} required>
+              <Select
+                value={s1.departureAgencyId || ''}
+                onChange={e => pickAgency('departure', e.target.value)}
                 disabled={isLoadingAgencies}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent disabled:bg-slate-100"
               >
-                <option value="">{isLoadingAgencies ? (lang === 'fr' ? 'Chargement...' : 'جاري التحميل...') : (lang === 'fr' ? 'Sélectionner une agence...' : 'اختر وكالة...')}</option>
-                {agencies.map((agency) => (
-                  <option key={agency.id} value={agency.id}>
-                    {agency.name} {agency.address ? `- ${agency.address}` : ''}
-                  </option>
-                ))}
-              </select>
-            )}
+                {agencyOptions}
+              </Select>
+            </Field>
           </div>
-        </div>
+        </Section>
 
-        {/* Return */}
-        <div className="space-y-4">
-          <h4 className="text-lg font-black text-blue-700 flex items-center gap-2">
-            <MapPin className="w-5 h-5" />
-            {lang === 'fr' ? 'Retour' : 'العودة'}
-          </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block font-bold text-slate-900 mb-2">
-                📅 {lang === 'fr' ? 'Date' : 'التاريخ'}
-              </label>
-              <input
-                type="date"
-                value={formData.step1?.returnDate || ''}
-                onChange={(e) => setFormData(prev => ({
-                  ...prev,
-                  step1: { ...prev.step1!, returnDate: e.target.value }
-                }))}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-900 mb-2">
-                🕐 {lang === 'fr' ? 'Heure' : 'الوقت'}
-              </label>
-              <input
-                type="time"
-                value={formData.step1?.returnTime || ''}
-                onChange={(e) => setFormData(prev => ({
-                  ...prev,
-                  step1: { ...prev.step1!, returnTime: e.target.value }
-                }))}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-            </div>
-          </div>
-
-          {/* Agence différente button */}
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => setShowReturnLocation(!showReturnLocation)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition-colors ${
-                showReturnLocation
-                  ? 'bg-blue-100 text-blue-700 border-2 border-blue-300'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-2 border-slate-300'
-              }`}
-            >
-              🏢 {lang === 'fr' ? 'Agence différente' : 'وكالة مختلفة'}
-            </button>
-          </div>
-
-          {/* Return Location - shown only when Agence différente is clicked */}
-          <AnimatePresence>
-            {showReturnLocation && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                className="overflow-hidden"
+        <Section title={T('Retour', 'العودة')} icon={Flag}>
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field
+                label={T('Date de retour', 'تاريخ العودة')}
+                required
+                error={invalidRange ? T('Le retour précède le départ.', 'العودة قبل المغادرة.') : undefined}
               >
-                <div>
-                  <label className="block font-bold text-slate-900 mb-2">
-                    📍 {lang === 'fr' ? 'Lieu de Restitution' : 'مكان الإرجاع'}
-                  </label>
-                  <select
-                    value={formData.step1?.returnAgencyId || ''}
-                    onChange={(e) => {
-                      const agency = agencies.find(a => a.id === e.target.value);
-                      setFormData(prev => ({
-                        ...prev,
-                        step1: {
-                          ...prev.step1,
-                          returnAgencyId: e.target.value,
-                          returnLocation: agency ? (agency.name || agency.address || '') : '',
-                        }
-                      }));
-                    }}
+                <Input
+                  type="date"
+                  value={s1.returnDate || ''}
+                  min={s1.departureDate || undefined}
+                  onChange={e => set({ returnDate: e.target.value })}
+                />
+              </Field>
+              <Field label={T('Heure', 'الوقت')}>
+                <Input type="time" value={s1.returnTime || ''} onChange={e => set({ returnTime: e.target.value })} />
+              </Field>
+            </div>
+            <Switch
+              checked={differentReturn}
+              onChange={v => {
+                setDifferentReturn(v);
+                // Sans agence distincte, le retour se fait à l'agence de départ.
+                if (!v) set({ returnAgencyId: '', returnLocation: '' });
+              }}
+              label={T('Restitution dans une autre agence', 'الإرجاع في وكالة أخرى')}
+            />
+            <Reveal open={differentReturn}>
+              <div className="pt-1">
+                <Field label={T('Agence de retour', 'وكالة العودة')}>
+                  <Select
+                    value={s1.returnAgencyId || ''}
+                    onChange={e => pickAgency('return', e.target.value)}
                     disabled={isLoadingAgencies}
-                    className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-slate-100"
                   >
-                    <option value="">{isLoadingAgencies ? (lang === 'fr' ? 'Chargement...' : 'جاري التحميل...') : (lang === 'fr' ? 'Sélectionner une agence...' : 'اختر وكالة...')}</option>
-                    {agencies.map((agency) => (
-                      <option key={agency.id} value={agency.id}>
-                        {agency.name} {agency.address ? `- ${agency.address}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </motion.div>
+                    {agencyOptions}
+                  </Select>
+                </Field>
+              </div>
+            </Reveal>
+            {!differentReturn && (
+              <p className="flex items-center gap-1.5 text-[12px] text-saas-text-muted">
+                <Info size={13} className="shrink-0" />
+                {T("Le véhicule sera rendu à l'agence de départ.", 'ستُعاد المركبة إلى وكالة المغادرة.')}
+              </p>
             )}
-          </AnimatePresence>
-        </div>
+          </div>
+        </Section>
       </div>
 
-    {/* Duration Summary */}
-    {(formData.step1?.departureDate && formData.step1?.returnDate) && (
-      <div className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-2xl p-6 border border-blue-200">
-        <h4 className="text-lg font-black text-slate-900 mb-4">
-          ⏱️ {lang === 'fr' ? 'Résumé de Durée' : 'ملخص المدة'}
-        </h4>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
-          <div className="bg-white rounded-lg p-4">
-            <p className="text-sm text-slate-600">{lang === 'fr' ? 'Jours' : 'الأيام'}</p>
-            <p className="text-2xl font-black text-slate-900">
-              {Math.ceil((new Date(formData.step1.returnDate).getTime() - new Date(formData.step1.departureDate).getTime()) / (1000 * 60 * 60 * 24))}
-            </p>
-          </div>
-          <div className="bg-white rounded-lg p-4">
-            <p className="text-sm text-slate-600">{lang === 'fr' ? 'Départ' : 'المغادرة'}</p>
-            <p className="text-lg font-bold text-slate-900">{formData.step1.departureDate}</p>
-            <p className="text-sm text-slate-600">{formData.step1.departureTime}</p>
-          </div>
-          <div className="bg-white rounded-lg p-4">
-            <p className="text-sm text-slate-600">{lang === 'fr' ? 'Retour' : 'العودة'}</p>
-            <p className="text-lg font-bold text-slate-900">{formData.step1.returnDate}</p>
-            <p className="text-sm text-slate-600">{formData.step1.returnTime}</p>
-          </div>
-        </div>
-      </div>
-    )}
-  </div>
-);
+      <AnimatePresence>
+        {days > 0 && !invalidRange && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="ds-panel ds-panel-primary"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr_1fr] gap-4 sm:items-center">
+              <div className="flex items-center gap-3">
+                <span className="ds-panel-icon"><Hourglass size={17} /></span>
+                <div>
+                  <p className="font-display text-2xl font-bold leading-none text-saas-text-main ds-num">
+                    {days} <span className="text-sm font-semibold text-saas-text-muted">{T(days > 1 ? 'jours' : 'jour', 'يوم')}</span>
+                  </p>
+                  {(weeks > 0) && (
+                    <p className="text-[11px] text-saas-text-muted mt-1">
+                      {weeks} {T(weeks > 1 ? 'semaines' : 'semaine', 'أسبوع')}{extraDays > 0 ? ` + ${extraDays} ${T(extraDays > 1 ? 'jours' : 'jour', 'يوم')}` : ''}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="ds-well px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Départ', 'المغادرة')}</p>
+                <p className="text-[13px] font-semibold text-saas-text-main">
+                  {fmtDay(s1.departureDate)}{s1.departureTime ? ` · ${fmtHour(s1.departureTime)}` : ''}
+                </p>
+              </div>
+              <div className="ds-well px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Retour', 'العودة')}</p>
+                <p className="text-[13px] font-semibold text-saas-text-main">
+                  {fmtDay(s1.returnDate)}{s1.returnTime ? ` · ${fmtHour(s1.returnTime)}` : ''}
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 };
-// Step 2: Vehicle Selection
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ÉTAPE 2 — VÉHICULE
+   ══════════════════════════════════════════════════════════════════════════ */
+
 export const Step2VehicleSelection: React.FC<{
   lang: Language;
   formData: ReservationWizardData;
   setFormData: React.Dispatch<React.SetStateAction<ReservationWizardData>>;
 }> = ({ lang, formData, setFormData }) => {
+  const T = useT(lang);
   const [searchQuery, setSearchQuery] = useState('');
   const [availableCars, setAvailableCars] = useState<Car[]>([]);
   const [reservedCars, setReservedCars] = useState<any[]>([]);
   const [isLoadingCars, setIsLoadingCars] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [deselectAlert, setDeselectAlert] = useState(false);
 
   const departureDate = formData.step1?.departureDate;
-  const returnDate    = formData.step1?.returnDate;
-  const hasDates      = !!departureDate && !!returnDate;
+  const returnDate = formData.step1?.returnDate;
+  const hasDates = !!departureDate && !!returnDate;
+  const selectedId = formData.step2?.selectedCar?.id;
 
-  // Reload whenever the date range changes (both dates must be in the dependency array)
+  // Recharge à chaque changement de période (les deux dates sont des dépendances).
   useEffect(() => {
     if (!hasDates) {
       setAvailableCars([]);
       setReservedCars([]);
       return;
     }
-
+    let cancelled = false;
     const loadCars = async () => {
       try {
         setIsLoadingCars(true);
+        setLoadError(null);
         const [avail, reserved] = await Promise.all([
           DatabaseService.getAvailableCars(departureDate, returnDate),
           DatabaseService.getReservedCarsForPeriod(departureDate!, returnDate!),
         ]);
-
+        if (cancelled) return;
         setAvailableCars(avail || []);
         setReservedCars(reserved || []);
 
-        // Auto-désélectionne si la voiture choisie devient indisponible après un changement de dates
-        const selectedId = (formData as any).step2?.selectedCar?.id;
-        if (selectedId) {
-          const stillAvailable = (avail || []).some(c => c.id === selectedId);
-          if (!stillAvailable) {
-            setFormData(prev => ({ ...prev, step2: { ...((prev as any).step2 || {}), selectedCar: undefined } }));
-            setDeselectAlert(true);
-            setTimeout(() => setDeselectAlert(false), 5000);
-          }
+        // Désélectionne la voiture choisie si elle n'est plus libre sur les nouvelles dates.
+        const current = formData.step2?.selectedCar?.id;
+        if (current && !(avail || []).some(c => c.id === current)) {
+          setFormData(prev => ({ ...prev, step2: { ...(prev.step2 || {}), selectedCar: null } }));
+          setDeselectAlert(true);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error('Error loading cars:', err);
-        setAvailableCars([]);
-        setReservedCars([]);
+        if (!cancelled) {
+          setAvailableCars([]);
+          setReservedCars([]);
+          setLoadError(err?.message || String(err));
+        }
       } finally {
-        setIsLoadingCars(false);
+        if (!cancelled) setIsLoadingCars(false);
       }
     };
-
     loadCars();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [departureDate, returnDate]);
 
-  // Filtrer la recherche uniquement sur les voitures disponibles
+  const q = searchQuery.trim().toLowerCase();
   const filteredAvailable = availableCars.filter(car =>
-    car.brand.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    car.model.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    car.registration.toLowerCase().includes(searchQuery.toLowerCase())
+    !q
+    || (car.brand || '').toLowerCase().includes(q)
+    || (car.model || '').toLowerCase().includes(q)
+    || (car.registration || '').toLowerCase().includes(q)
   );
 
+  const select = (car: Car) => {
+    setDeselectAlert(false);
+    setFormData(prev => ({ ...prev, step2: { ...(prev.step2 || {}), selectedCar: car } }));
+  };
+
   return (
-    <div className="space-y-8">
-      <h3 className="text-2xl font-black text-slate-900">
-        🚗 {lang === 'fr' ? 'Sélection du Véhicule' : 'اختيار المركبة'}
-      </h3>
+    <div className="space-y-5">
+      <StepHeader
+        icon={CarFront}
+        title={T('Choix du véhicule', 'اختيار المركبة')}
+        subtitle={hasDates
+          ? T(`Véhicules libres du ${fmtDay(departureDate)} au ${fmtDay(returnDate)}.`, `المركبات المتاحة من ${fmtDay(departureDate)} إلى ${fmtDay(returnDate)}.`)
+          : T("Choisissez d'abord la période à l'étape 1.", 'اختر الفترة أولاً في الخطوة 1.')}
+        actions={hasDates && !isLoadingCars ? (
+          <Badge tone="success">{availableCars.length} {T(availableCars.length > 1 ? 'disponibles' : 'disponible', 'متاحة')}</Badge>
+        ) : undefined}
+      />
 
-      {/* Alert déselection */}
-      {deselectAlert && (
-        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-          className="bg-orange-50 border border-orange-300 rounded-xl p-4 flex items-center gap-3">
-          <AlertTriangle className="w-5 h-5 text-orange-600 flex-shrink-0" />
-          <p className="text-sm font-bold text-orange-800">
-            {lang === 'fr'
-              ? 'La voiture sélectionnée n\'est plus disponible pour ces dates.'
-              : 'السيارة المختارة لم تعد متاحة لهذه التواريخ.'}
-          </p>
-        </motion.div>
-      )}
+      <AnimatePresence>
+        {deselectAlert && (
+          <Notice tone="warning" icon={AlertTriangle}>
+            {T("Le véhicule sélectionné n'est plus disponible pour ces dates : choisissez-en un autre.", 'المركبة المختارة لم تعد متاحة لهذه التواريخ: اختر مركبة أخرى.')}
+          </Notice>
+        )}
+      </AnimatePresence>
 
-      {/* Message si pas de dates */}
-      {!hasDates && (
-        <div className="bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl p-10 text-center">
-          <span className="text-5xl mb-4 block">📅</span>
-          <p className="text-slate-600 font-bold text-lg">
-            {lang === 'fr' ? 'Choisissez d\'abord les dates' : 'اختر التواريخ أولاً'}
-          </p>
-          <p className="text-slate-400 text-sm mt-2">
-            {lang === 'fr'
-              ? 'Retournez à l\'étape 1 pour sélectionner une période de location.'
-              : 'ارجع إلى الخطوة 1 لاختيار فترة الإيجار.'}
-          </p>
-        </div>
-      )}
-
-      {hasDates && (
+      {!hasDates ? (
+        <EmptyState
+          icon={CalendarDays}
+          title={T("Choisissez d'abord les dates", 'اختر التواريخ أولاً')}
+          message={T("Revenez à l'étape 1 pour indiquer la période de location.", 'ارجع إلى الخطوة 1 لتحديد فترة الكراء.')}
+        />
+      ) : (
         <>
-          {/* Véhicules réservés — alerte ambre EN PREMIER */}
-          {reservedCars.length > 0 && (
-            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-6">
-              <div className="flex items-start gap-3 mb-4">
-                <AlertTriangle className="w-6 h-6 text-amber-600 flex-shrink-0 mt-1" />
-                <div>
-                  <h4 className="font-black text-amber-900 text-lg">
-                    {lang === 'fr' ? 'Réservés sur cette période' : 'محجوزة في هذه الفترة'}
-                    <span className="ml-2 text-sm font-semibold text-amber-700">({reservedCars.length})</span>
-                  </h4>
-                  <p className="text-sm text-amber-700 mt-1">
-                    {lang === 'fr'
-                      ? 'Ces véhicules ne sont pas disponibles — cliquez pour voir les détails.'
-                      : 'هذه المركبات غير متاحة — انقر لرؤية التفاصيل.'}
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {reservedCars.map((reservation) => (
-                  <div key={reservation.id}
-                    className="bg-white rounded-xl p-3 border border-amber-200 opacity-70 cursor-not-allowed"
-                    style={{ cursor: 'not-allowed' }}
+          <SearchField
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={T('Rechercher : marque, modèle, immatriculation…', 'ابحث: العلامة، الطراز، الترقيم…')}
+          />
+
+          {loadError && (
+            <Notice tone="error" icon={AlertTriangle}>
+              {T('Impossible de charger les véhicules', 'تعذر تحميل المركبات')} : {loadError}
+            </Notice>
+          )}
+
+          {isLoadingCars ? (
+            <LoadingState message={T('Recherche des véhicules disponibles…', 'جارٍ البحث عن المركبات المتاحة…')} />
+          ) : filteredAvailable.length === 0 ? (
+            <EmptyState
+              icon={CarFront}
+              title={q ? T('Aucun véhicule ne correspond', 'لا توجد مركبة مطابقة') : T('Aucun véhicule disponible', 'لا توجد مركبة متاحة')}
+              message={q
+                ? T('Modifiez la recherche.', 'عدّل البحث.')
+                : T('Tous les véhicules sont réservés sur cette période : essayez d’autres dates.', 'كل المركبات محجوزة في هذه الفترة: جرّب تواريخ أخرى.')}
+            />
+          ) : (
+            <div role="radiogroup" aria-label={T('Véhicules disponibles', 'المركبات المتاحة')} className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-4">
+              {filteredAvailable.map((car, index) => {
+                const selected = selectedId === car.id;
+                // Tarifs euros du véhicule ; à défaut, conversion au taux qu'il
+                // implique, sinon au taux de repli. `≈` signale une conversion.
+                const carRate = impliedEurRate(car) ?? DEFAULT_EUR_RATE;
+                const eur = carUnitPrices(car, 'EUR', carRate);
+                return (
+                  <motion.div
+                    key={car.id}
+                    role="radio"
+                    aria-checked={selected}
+                    tabIndex={0}
+                    onClick={() => select(car)}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(car); } }}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: Math.min(index, 8) * 0.03 }}
+                    whileHover={{ y: -3 }}
+                    className={`ds-card ds-card-interactive overflow-hidden focus-visible:outline-2 focus-visible:outline-saas-primary-via ${
+                      selected ? '!border-saas-primary-via outline-2 outline-saas-primary-via' : 'outline-none'
+                    }`}
                   >
-                    <div className="relative mb-2 overflow-hidden rounded-lg bg-slate-100 h-24">
-                      <img src={reservation.image} alt={`${reservation.brand} ${reservation.model}`}
-                        className="w-full h-full object-cover grayscale" referrerPolicy="no-referrer" />
-                      {/* Badge Indisponible */}
-                      <div className="absolute top-1 left-1 bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded">
-                        {lang === 'fr' ? 'Indisponible' : 'غير متاح'}
+                    <div className="relative aspect-[16/9] overflow-hidden bg-saas-bg">
+                      <CarPicture src={car.images?.[0]} alt={`${car.brand} ${car.model}`} className="h-full w-full" />
+                      <div className="absolute inset-0 bg-linear-to-t from-black/75 via-black/10 to-transparent" />
+                      <Badge tone="success" className="absolute top-3 start-3">{T('Disponible', 'متاح')}</Badge>
+                      <AnimatePresence>
+                        {selected && (
+                          <motion.span
+                            initial={{ scale: 0 }}
+                            animate={{ scale: 1 }}
+                            exit={{ scale: 0 }}
+                            className="absolute top-3 end-3 flex h-8 w-8 items-center justify-center rounded-full bg-saas-primary-via text-white shadow-lg"
+                          >
+                            <Check size={17} strokeWidth={3} />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                      <div className="absolute bottom-3 start-3 end-3">
+                        <p className="font-display text-lg font-bold leading-tight text-white truncate">
+                          {car.brand} <span className="text-white/80">{car.model}</span>
+                        </p>
+                        <p className="text-[12px] text-white/75 truncate" dir="auto">
+                          {[car.year, car.color, car.registration].filter(Boolean).join(' · ')}
+                        </p>
                       </div>
                     </div>
-                    <div className="text-xs">
-                      <p className="font-bold text-slate-900 truncate">{reservation.brand} {reservation.model}</p>
-                      <p className="text-slate-600 text-[10px] mt-1">
-                        {lang === 'fr' ? 'Client: ' : 'العميل: '}{reservation.clientName}
-                      </p>
-                      <div className="mt-1.5 pt-1.5 border-t border-amber-100 text-slate-500 text-[10px]">
-                        {new Date(reservation.departureDate).toLocaleDateString()}
-                        {' → '}
-                        {new Date(reservation.returnDate).toLocaleDateString()}
+
+                    <div className="p-4 space-y-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {car.energy && <Badge tone="neutral" icon={Fuel}>{car.energy}</Badge>}
+                        {car.transmission && <Badge tone="neutral" icon={Settings2}>{car.transmission}</Badge>}
+                        {(car as any).seats ? <Badge tone="neutral" icon={Users}>{(car as any).seats} {T('places', 'مقاعد')}</Badge> : null}
+                        {car.mileage != null && <Badge tone="neutral" icon={Gauge}>{Number(car.mileage).toLocaleString('fr-FR')} km</Badge>}
                       </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {([
+                          { label: T('Jour', 'يوم'), dzd: car.priceDay, eur: eur.day, explicit: car.priceDayEur !== undefined },
+                          { label: T('Semaine', 'أسبوع'), dzd: car.priceWeek, eur: eur.week, explicit: car.priceWeekEur !== undefined },
+                          { label: T('Mois', 'شهر'), dzd: car.priceMonth, eur: eur.month, explicit: car.priceMonthEur !== undefined },
+                        ]).map(row => (
+                          <div key={row.label} className="ds-well px-2 py-2 text-center min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{row.label}</p>
+                            <p className="text-[13px] font-bold text-saas-text-main ds-num truncate">{formatMoney(row.dzd || 0, 'DZD')}</p>
+                            <p
+                              className="text-[11px] font-semibold text-amber-400 ds-num truncate"
+                              title={row.explicit
+                                ? T('Tarif en euros défini pour ce véhicule', 'سعر باليورو محدد لهذه المركبة')
+                                : T(`Converti au taux de ${carRate} DA/€`, `محول بسعر ${carRate} د.ج/€`)}
+                            >
+                              {!row.explicit && '≈ '}{formatMoney(row.eur || 0, 'EUR')}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 border-t border-saas-border pt-2.5 text-[12px]">
+                        <span className="inline-flex items-center gap-1.5 text-saas-text-muted"><Lock size={12} /> {T('Caution', 'الضمان')}</span>
+                        <span className="font-bold text-saas-text-main ds-num">
+                          {formatMoney(car.deposit || 0, 'DZD')}
+                          <span className="ms-1.5 font-semibold text-amber-400">
+                            {car.depositEur === undefined && '≈ '}{formatMoney(eur.deposit || 0, 'EUR')}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </div>
+          )}
+
+          {reservedCars.length > 0 && !isLoadingCars && (
+            <Section title={`${T('Indisponibles sur la période', 'غير متاحة في هذه الفترة')} (${reservedCars.length})`} icon={Ban}>
+              <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                {reservedCars.map(reservation => (
+                  <div key={reservation.id} className="ds-well p-3 flex items-center gap-3 min-w-0 opacity-80">
+                    <CarPicture
+                      src={reservation.image}
+                      alt={`${reservation.brand} ${reservation.model}`}
+                      grayscale
+                      className="h-12 w-16 shrink-0 rounded-lg"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-bold text-saas-text-main">{reservation.brand} {reservation.model}</p>
+                      <p className="truncate text-[11px] text-saas-text-muted">{T('Client', 'العميل')} : {reservation.clientName || '—'}</p>
+                      <p className="text-[11px] text-saas-text-muted ds-num">
+                        {fmtDay(reservation.departureDate)} → {fmtDay(reservation.returnDate)}
+                      </p>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-
-          {/* Barre de recherche (disponibles uniquement) */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400 w-5 h-5" />
-            <input type="text"
-              placeholder={lang === 'fr' ? 'Rechercher parmi les disponibles...' : 'البحث في المتاحة...'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              disabled={isLoadingCars}
-            />
-          </div>
-
-          {/* Chargement */}
-          {isLoadingCars && (
-            <div className="flex items-center justify-center py-12">
-              <div className="flex flex-col items-center gap-4">
-                <div className="w-8 h-8 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
-                <p className="text-slate-500">{lang === 'fr' ? 'Chargement des véhicules...' : 'جاري تحميل المركبات...'}</p>
-              </div>
-            </div>
-          )}
-
-          {/* Section — véhicules disponibles */}
-          {!isLoadingCars && (
-            <>
-              <div>
-                <h4 className="text-sm font-black text-slate-500 uppercase tracking-widest mb-4 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
-                  {lang === 'fr' ? 'Véhicules disponibles' : 'المركبات المتاحة'}
-                  <span className="text-slate-400 font-semibold">({filteredAvailable.length})</span>
-                </h4>
-
-                {filteredAvailable.length === 0 ? (
-                  <div className="text-center py-10">
-                    <CarIcon className="w-14 h-14 text-slate-300 mx-auto mb-3" />
-                    <p className="text-slate-500 font-bold">
-                      {lang === 'fr' ? 'Aucun véhicule disponible sur cette période' : 'لا توجد مركبات متاحة في هذه الفترة'}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {filteredAvailable.map((car) => {
-                      // Tarifs euros du véhicule ; à défaut, conversion au taux qu'il
-                      // implique, sinon au taux de repli. `≈` signale une conversion.
-                      const carRate = impliedEurRate(car) ?? DEFAULT_EUR_RATE;
-                      const eur = carUnitPrices(car, 'EUR', carRate);
-                      return (
-                      <motion.div key={car.id}
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => setFormData(prev => ({
-                          ...prev,
-                          step2: { ...((prev as any).step2 || {}), selectedCar: car }
-                        }))}
-                        className={`relative overflow-hidden rounded-2xl shadow-lg cursor-pointer transition-all duration-300 ${
-                          (formData as any).step2?.selectedCar?.id === car.id
-                            ? 'ring-4 ring-blue-500 shadow-2xl'
-                            : 'hover:shadow-xl'
-                        }`}
-                      >
-                        {/* Badge disponible */}
-                        <div className="absolute top-3 left-3 z-10 bg-green-500 text-white text-[9px] font-black px-2 py-0.5 rounded-full shadow">
-                          {lang === 'fr' ? '✓ Disponible' : '✓ متاح'}
-                        </div>
-
-                        {/* Selected indicator */}
-                        {(formData as any).step2?.selectedCar?.id === car.id && (
-                          <div className="absolute top-3 right-3 z-10 bg-blue-500 text-white rounded-full p-1.5">
-                            <CheckCircle className="w-5 h-5" />
-                          </div>
-                        )}
-
-                        {/* Car Image */}
-                        <div className="relative h-48 overflow-hidden">
-                          <img src={car.images[0]} alt={`${car.brand} ${car.model}`}
-                            className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
-                          <div className="absolute bottom-4 left-4 text-white">
-                            <h4 className="text-xl font-black">{car.brand} {car.model}</h4>
-                            <p className="text-sm opacity-90">{car.year} • {car.color}</p>
-                          </div>
-                        </div>
-
-                        {/* Car Details */}
-                        <div className="p-6 bg-white">
-                          <div className="grid grid-cols-2 gap-4 mb-4">
-                            <div className="text-center">
-                              <div className="flex items-center justify-center gap-1 text-slate-600 mb-1">
-                                <Fuel className="w-4 h-4" />
-                                <span className="text-sm">{car.energy}</span>
-                              </div>
-                              <p className="text-xs text-slate-500">{lang === 'fr' ? 'Carburant' : 'الوقود'}</p>
-                            </div>
-                            <div className="text-center">
-                              <div className="flex items-center justify-center gap-1 text-slate-600 mb-1">
-                                <CarIcon className="w-4 h-4" />
-                                <span className="text-sm">{car.transmission}</span>
-                              </div>
-                              <p className="text-xs text-slate-500">{lang === 'fr' ? 'Transmission' : 'النقل'}</p>
-                            </div>
-                          </div>
-                          <div className="space-y-2">
-                            {([
-                              { label: { fr: 'Prix/Jour', ar: 'السعر/يوم' }, dzd: car.priceDay, eur: eur.day, explicit: car.priceDayEur !== undefined, tone: 'text-green-600' },
-                              { label: { fr: 'Prix/Semaine', ar: 'السعر/أسبوع' }, dzd: car.priceWeek, eur: eur.week, explicit: car.priceWeekEur !== undefined, tone: 'text-blue-600' },
-                              { label: { fr: 'Prix/Mois', ar: 'السعر/شهر' }, dzd: car.priceMonth, eur: eur.month, explicit: car.priceMonthEur !== undefined, tone: 'text-purple-600' },
-                            ]).map((row) => (
-                              <div key={row.label.fr} className="flex justify-between items-baseline gap-2">
-                                <span className="text-sm text-slate-600">{row.label[lang]}</span>
-                                <span className="text-right">
-                                  <span className={`font-bold ${row.tone}`}>{formatMoney(row.dzd, 'DZD')}</span>
-                                  <span
-                                    className="block text-xs font-bold text-amber-700"
-                                    title={row.explicit
-                                      ? (lang === 'fr' ? 'Tarif en euros défini pour ce véhicule' : 'سعر باليورو محدد لهذه المركبة')
-                                      : (lang === 'fr' ? `Converti au taux de ${carRate} DA/€` : `محول بسعر ${carRate} د.ج/€`)}
-                                  >
-                                    {!row.explicit && '≈ '}{formatMoney(row.eur, 'EUR')}
-                                  </span>
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="mt-4 pt-4 border-t border-slate-200">
-                            <div className="flex justify-between items-baseline gap-2 text-sm">
-                              <span className="text-slate-600">{lang === 'fr' ? 'Caution' : 'الضمان'}</span>
-                              <span className="text-right">
-                                <span className="font-bold text-slate-900">{formatMoney(car.deposit, 'DZD')}</span>
-                                <span className="block text-xs font-bold text-amber-700">
-                                  {car.depositEur === undefined && '≈ '}{formatMoney(eur.deposit, 'EUR')}
-                                </span>
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </motion.div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </>
+            </Section>
           )}
         </>
-      )}
-
-      {/* Selected Car Summary */}
-      {formData.step2?.selectedCar && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-2xl p-6 border border-green-200"
-        >
-          <h4 className="text-lg font-black text-green-900 mb-4 flex items-center gap-2">
-            ✅ {lang === 'fr' ? 'Véhicule Sélectionné' : 'المركبة المختارة'}
-            <CheckCircle className="w-5 h-5" />
-          </h4>
-          <div className="flex items-center gap-4">
-            <img
-              src={formData.step2.selectedCar.images[0]}
-              alt={`${formData.step2.selectedCar.brand} ${formData.step2.selectedCar.model}`}
-              className="w-16 h-12 rounded-lg object-cover"
-              referrerPolicy="no-referrer"
-            />
-            <div>
-              <p className="font-bold text-lg">{formData.step2.selectedCar.brand} {formData.step2.selectedCar.model}</p>
-              <p className="text-slate-600">{formData.step2.selectedCar.registration} • {formData.step2.selectedCar.color}</p>
-              {(() => {
-                const car = formData.step2!.selectedCar!;
-                const carRate = impliedEurRate(car) ?? DEFAULT_EUR_RATE;
-                const eur = carUnitPrices(car, 'EUR', carRate);
-                const perDay = lang === 'fr' ? 'jour' : 'يوم';
-                return (
-                  <p className="font-bold">
-                    <span className="text-green-600">{formatMoney(car.priceDay, 'DZD')}/{perDay}</span>
-                    <span className="mx-2 text-slate-300">•</span>
-                    <span className="text-amber-700">
-                      {car.priceDayEur === undefined && '≈ '}{formatMoney(eur.day, 'EUR')}/{perDay}
-                    </span>
-                  </p>
-                );
-              })()}
-            </div>
-          </div>
-        </motion.div>
       )}
     </div>
   );
 };
 
-// Step 3: Departure Inspection
+/* ══════════════════════════════════════════════════════════════════════════
+   ÉTAPE 3 — INSPECTION DE DÉPART
+   ══════════════════════════════════════════════════════════════════════════ */
+
+type FuelLevel = 'full' | 'half' | 'quarter' | 'eighth' | 'empty';
+type PhotoSlot = 'exterior_front' | 'exterior_rear' | 'interior' | 'other';
+interface InspectionPhoto { url: string; type: PhotoSlot }
+
+const PHOTO_SLOTS: { type: PhotoSlot; fr: string; ar: string }[] = [
+  { type: 'exterior_front', fr: 'Extérieur avant', ar: 'الخارج الأمامي' },
+  { type: 'exterior_rear', fr: 'Extérieur arrière', ar: 'الخارج الخلفي' },
+  { type: 'interior', fr: 'Intérieur', ar: 'الداخل' },
+  { type: 'other', fr: 'Autres', ar: 'أخرى' },
+];
+
+type CheckGroupKey = 'securite' | 'equipements' | 'confort';
+const CHECK_GROUPS: { key: CheckGroupKey; fr: string; ar: string; icon: typeof ShieldCheck }[] = [
+  { key: 'securite', fr: 'Sécurité', ar: 'الأمان', icon: ShieldCheck },
+  { key: 'equipements', fr: 'Équipements', ar: 'المعدات', icon: Wrench },
+  { key: 'confort', fr: 'Confort & propreté', ar: 'الراحة والنظافة', icon: Sparkles },
+];
+
+/** Un chemin de stockage enregistré en base devient une URL affichable. */
+const resolveStorageUrl = (u?: string) => {
+  if (!u) return u;
+  if (/^(https?:|data:|blob:)/.test(u)) return u;
+  const base = SUPABASE_URL;
+  if (!base) return u;
+  if (u.startsWith('/')) return `${base}${u}`;
+  if (u.includes('/storage/v1')) return `${base}${u}`;
+  if (u.includes('inspection')) return `${base}/storage/v1/object/public/${u.replace(/^\/+/, '')}`;
+  return `${base}/storage/v1/object/public/inspection/${u}`;
+};
+
+/** Photos d'une inspection déjà saisie, rangées par emplacement. */
+const photosFromInspection = (inspection: any): InspectionPhoto[] => {
+  if (!inspection) return [];
+  const out: InspectionPhoto[] = [];
+  const front = inspection.exteriorFrontPhoto ?? inspection.exteriorPhotos?.[0];
+  const rear = inspection.exteriorRearPhoto ?? inspection.exteriorPhotos?.[1];
+  if (front) out.push({ url: front, type: 'exterior_front' });
+  if (rear) out.push({ url: rear, type: 'exterior_rear' });
+  (inspection.interiorPhotos || []).slice(0, 1).forEach((url: string) => url && out.push({ url, type: 'interior' }));
+  (inspection.otherPhotos || inspection.other_photos || []).forEach((url: string) => url && out.push({ url, type: 'other' }));
+  return out;
+};
+
 export const Step3DepartureInspection: React.FC<{
   lang: Language;
   formData: ReservationWizardData;
   setFormData: React.Dispatch<React.SetStateAction<ReservationWizardData>>;
-}> = ({ lang, formData, setFormData }) => {
-  const [fuelLevel, setFuelLevel] = useState<'full' | 'half' | 'quarter' | 'eighth' | 'empty'>('full');
+  /** Agences déjà chargées par l'assistant ; à défaut, l'étape les charge elle-même. */
+  agencies?: any[];
+}> = ({ lang, formData, setFormData, agencies: agenciesProp }) => {
+  const T = useT(lang);
+  // Inspection déjà saisie (retour sur l'étape) ou déjà enregistrée (mode
+  // inspection / modification) : figée à l'ouverture de l'étape.
+  const [seed] = useState<any>(() => formData.step3?.departureInspection || (formData as any).departureInspection || null);
+  const car = formData.step2?.selectedCar || (formData as any).car;
+  const carMileage: number | undefined = car?.mileage != null ? Number(car.mileage) : undefined;
 
-  // Resolve the selected car (supports both regular and inspection modes)
-  const _selectedCar = formData.step2?.selectedCar || (formData as any).car;
-  const _carMileage: number | undefined = (_selectedCar as any)?.mileage;
-
-  // Pre-fill with existing inspection mileage, or fall back to current car mileage
-  const [mileage, setMileage] = useState(() => {
-    const existingMileage = formData.step3?.departureInspection?.mileage;
-    if (existingMileage && existingMileage > 0) return existingMileage.toString();
-    return _carMileage ? _carMileage.toString() : '';
-  });
-  const [selectedInspectionLocation, setSelectedInspectionLocation] = useState('');
-  const [notes, setNotes] = useState('');
-  const [photos, setPhotos] = useState<{ url: string; type: string; file?: File }[]>([]);
-  const [signature, setSignature] = useState('');
-  const [agencies, setAgencies] = useState<any[]>([]);
-  const [isLoadingAgencies, setIsLoadingAgencies] = useState(true);
+  const [fuelLevel, setFuelLevel] = useState<FuelLevel>(seed?.fuelLevel || 'full');
+  const [mileage, setMileage] = useState<string>(() => (
+    seed?.mileage > 0 ? String(seed.mileage) : carMileage ? String(carMileage) : ''
+  ));
+  const [agencyId, setAgencyId] = useState<string>(
+    seed?.agencyId || formData.step1?.departureAgencyId || formData.step1?.departureAgency || '',
+  );
+  const [notes, setNotes] = useState<string>(seed?.notes || '');
+  const [signature, setSignature] = useState<string>(seed?.signature || seed?.client_signature || '');
+  const [photos, setPhotos] = useState<InspectionPhoto[]>(() => photosFromInspection(seed));
+  const [agencies, setAgencies] = useState<any[]>(agenciesProp || []);
   const [checklistItems, setChecklistItems] = useState<any[]>([]);
   const [isLoadingChecklist, setIsLoadingChecklist] = useState(true);
-  const [newCustomItem, setNewCustomItem] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('securite');
-  const [deleteConfirmation, setDeleteConfirmation] = useState<{ show: boolean; itemId: string | null; itemName: string }>({ show: false, itemId: null, itemName: '' });
+  const [checklistError, setChecklistError] = useState<string | null>(null);
+  const [responses, setResponses] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    (seed?.inspectionItems || []).forEach((it: any) => { if (it?.id) initial[it.id] = !!it.checked; });
+    return initial;
+  });
+  const [newItem, setNewItem] = useState<Partial<Record<CheckGroupKey, string>>>({});
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [uploading, setUploading] = useState<PhotoSlot | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Load agencies from database on component mount
+  // Agences : celles de l'assistant, sinon chargement local (formulaire de modification).
   useEffect(() => {
-    const loadAgencies = async () => {
-      try {
-        setIsLoadingAgencies(true);
-        const data = await DatabaseService.getAgencies();
-        setAgencies(data || []);
-      } catch (err) {
-        console.error('Error loading agencies:', err);
-        setAgencies(AGENCIES); // Fallback to static data
-      } finally {
-        setIsLoadingAgencies(false);
-      }
-    };
+    if (agenciesProp && agenciesProp.length > 0) { setAgencies(agenciesProp); return; }
+    if (agenciesProp !== undefined) return;
+    let cancelled = false;
+    DatabaseService.getAgencies()
+      .then(data => { if (!cancelled) setAgencies(data || []); })
+      .catch(err => { console.error('Error loading agencies:', err); if (!cancelled) setAgencies(AGENCIES); });
+    return () => { cancelled = true; };
+  }, [agenciesProp]);
 
-    loadAgencies();
-  }, []);
-
-  // Load checklist items from database
-  useEffect(() => {
-    const loadChecklistItems = async () => {
-      try {
-        setIsLoadingChecklist(true);
-        const data = await DatabaseService.getInspectionChecklistItems();
-        setChecklistItems(data || []);
-      } catch (err) {
-        console.error('Error loading checklist items:', err);
-        // Fallback to hardcoded items if database fails
-        setChecklistItems([
-          { id: 'sec-1', category: 'securite', item_name: 'Ceintures de sécurité', display_order: 1 },
-          { id: 'sec-2', category: 'securite', item_name: 'Freins', display_order: 2 },
-          { id: 'sec-3', category: 'securite', item_name: 'Feux', display_order: 3 },
-          { id: 'sec-4', category: 'securite', item_name: 'Pneus', display_order: 4 },
-          { id: 'sec-5', category: 'securite', item_name: 'Direction', display_order: 5 },
-          { id: 'sec-6', category: 'securite', item_name: 'Klaxon', display_order: 6 },
-          { id: 'sec-7', category: 'securite', item_name: 'Rétroviseurs', display_order: 7 },
-          { id: 'sec-8', category: 'securite', item_name: 'Essuie-glaces', display_order: 8 },
-          { id: 'sec-9', category: 'securite', item_name: 'Airbags', display_order: 9 },
-          { id: 'sec-10', category: 'securite', item_name: 'Triangle de signalisation', display_order: 10 },
-          { id: 'sec-11', category: 'securite', item_name: 'Extincteur', display_order: 11 },
-          { id: 'sec-12', category: 'securite', item_name: 'Cric et roue de secours', display_order: 12 },
-          { id: 'eq-1', category: 'equipements', item_name: 'GPS', display_order: 1 },
-          { id: 'eq-2', category: 'equipements', item_name: 'Siège bébé', display_order: 2 },
-          { id: 'eq-3', category: 'equipements', item_name: 'Chaîne neige', display_order: 3 },
-          { id: 'eq-4', category: 'equipements', item_name: 'Câbles de démarrage', display_order: 4 },
-          { id: 'eq-5', category: 'equipements', item_name: 'Kit de premiers secours', display_order: 5 },
-          { id: 'eq-6', category: 'equipements', item_name: 'Radio/CD', display_order: 6 },
-          { id: 'eq-7', category: 'equipements', item_name: 'Climatisation', display_order: 7 },
-          { id: 'eq-8', category: 'equipements', item_name: 'Verrouillage centralisé', display_order: 8 },
-          { id: 'eq-9', category: 'equipements', item_name: 'Ouverture automatique portes', display_order: 9 },
-          { id: 'eq-10', category: 'equipements', item_name: 'Régulateur de vitesse', display_order: 10 },
-          { id: 'eq-11', category: 'equipements', item_name: 'Caméra de recul', display_order: 11 },
-          { id: 'eq-12', category: 'equipements', item_name: 'Capteurs de stationnement', display_order: 12 },
-          { id: 'com-1', category: 'confort', item_name: 'Sièges', display_order: 1 },
-          { id: 'com-2', category: 'confort', item_name: 'Volant', display_order: 2 },
-          { id: 'com-3', category: 'confort', item_name: 'Tableau de bord', display_order: 3 },
-          { id: 'com-4', category: 'confort', item_name: 'Éclairage intérieur', display_order: 4 },
-          { id: 'com-5', category: 'confort', item_name: 'Vitres électriques', display_order: 5 },
-          { id: 'com-6', category: 'confort', item_name: 'Rétroviseurs électriques', display_order: 6 },
-          { id: 'com-7', category: 'confort', item_name: 'Autoradio', display_order: 7 },
-          { id: 'com-8', category: 'confort', item_name: 'Prises USB', display_order: 8 },
-          { id: 'com-9', category: 'confort', item_name: 'Cendrier', display_order: 9 },
-          { id: 'com-10', category: 'confort', item_name: 'Coffre-fort', display_order: 10 },
-          { id: 'com-11', category: 'confort', item_name: 'Tapis de sol', display_order: 11 },
-          { id: 'com-12', category: 'confort', item_name: 'Propreté générale', display_order: 12 }
-        ]);
-      } finally {
-        setIsLoadingChecklist(false);
-      }
-    };
-
-    loadChecklistItems();
-  }, []);
-
-  // Get departure agency name from formData
-  const departureAgency = AGENCIES.find(agency => agency.id === (formData.step1?.departureAgencyId || formData.step1?.departureAgency));
-
-  // Initialize selected inspection location with departure agency
-  useEffect(() => {
-    if (departureAgency && !selectedInspectionLocation) {
-      setSelectedInspectionLocation(`${departureAgency.name} - ${departureAgency.city}`);
+  const loadChecklist = async () => {
+    setIsLoadingChecklist(true);
+    setChecklistError(null);
+    try {
+      const data = await DatabaseService.getInspectionChecklistItems();
+      setChecklistItems(data || []);
+    } catch (err: any) {
+      console.error('Error loading checklist items:', err);
+      setChecklistItems([]);
+      setChecklistError(err?.message || String(err));
+    } finally {
+      setIsLoadingChecklist(false);
     }
-  }, [departureAgency, selectedInspectionLocation]);
-
-  const inspectionLocation = selectedInspectionLocation || (departureAgency ? `${departureAgency.name} - ${departureAgency.city}` : '');
-
-  // Early return if no step1 data
-  if (!formData.step1) {
-    return (
-      <div className="space-y-8">
-        <h3 className="text-2xl font-black text-slate-900">
-          🔍 {lang === 'fr' ? 'Inspection de Départ' : 'فحص المغادرة'}
-        </h3>
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-6">
-          <p className="text-red-700 font-bold">
-            {lang === 'fr' ? 'Erreur: Informations de réservation manquantes. Veuillez revenir à l\'étape précédente.' : 'خطأ: معلومات الحجز مفقودة. يرجى العودة إلى الخطوة السابقة.'}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // Group checklist items by category
-  const groupedItems = checklistItems.reduce((acc, item) => {
-    if (!acc[item.category]) {
-      acc[item.category] = [];
-    }
-    acc[item.category].push(item);
-    return acc;
-  }, {} as Record<string, any[]>);
-
-  // State for checklist responses
-  const [checklistResponses, setChecklistResponses] = useState<Record<string, boolean>>({});
-  const initializedInspectionRef = React.useRef(false);
-
-  const toggleChecklistItem = (itemId: string) => {
-    setChecklistResponses(prev => ({
-      ...prev,
-      [itemId]: !prev[itemId]
-    }));
   };
+  useEffect(() => { loadChecklist(); }, []);
 
-  // Initialize from existing inspection data
+  // Réponses d'une inspection existante : rapprochées par identifiant, puis par
+  // libellé (les anciennes inspections stockaient l'id de réponse).
   useEffect(() => {
-    if (!formData.step3?.departureInspection) return;
-    if (initializedInspectionRef.current) return;
-    initializedInspectionRef.current = true;
-    const inspection = formData.step3.departureInspection;
-    setFuelLevel(inspection.fuelLevel || 'full');
-    // Use saved inspection mileage if > 0, otherwise keep car's current mileage as default
-    setMileage(
-      inspection.mileage && inspection.mileage > 0
-        ? inspection.mileage.toString()
-        : _carMileage ? _carMileage.toString() : ''
-    );
-    setSelectedInspectionLocation(inspection.location || '');
-    setNotes(inspection.notes || '');
-    setPhotos([
-      ...(inspection.interiorPhotos?.map((url: string) => ({ url, type: 'interior' })) || []),
-      ...(inspection.exteriorPhotos?.map((url: string) => ({ url, type: 'exterior' })) || [])
-    ]);
-    setSignature(inspection.signature || '');
-
-    // Initialize checklist responses (robust matching)
-    // Stored inspection items may contain either the checklist item id or older response ids,
-    // so we attempt to match by id first, then by name as a fallback.
-    const responses: Record<string, boolean> = {};
-    const masterItems = checklistItems || [];
-    // If we already have a master list, build responses for those
-    if (masterItems.length > 0) {
-      masterItems.forEach((master: any) => {
-        const saved = inspection.inspectionItems?.find((si: any) => (
-          si.id === master.id || // best case: stored uses checklist item id
-          si.name === master.item_name || // fallback: match by name
-          si.responseId === master.id // if mapping included responseId
-        ));
-        responses[master.id] = saved ? !!saved.checked : false;
-      });
-    } else {
-      // If master list not yet loaded, map whatever we have keyed by stored ids/names
-      inspection.inspectionItems?.forEach((item: any) => {
-        responses[item.id] = item.checked;
-        if (item.name) responses[item.name] = item.checked;
-      });
-    }
-    setChecklistResponses(responses);
-  }, [formData.step3?.departureInspection]);
-
-  const saveInspectionData = () => {
-    // Prepare inspection items from checklist responses
-    const inspectionItems: any[] = [];
-    Object.entries(checklistResponses).forEach(([itemId, checked]) => {
-      const item = checklistItems.find(i => i.id === itemId);
-      if (item) {
-        inspectionItems.push({
-          id: item.id,
-          category: item.category,
-          name: item.item_name,
-          checked: checked
-        });
-      }
-    });
-
-    // Save inspection data to formData
-    setFormData(prev => ({
-      ...prev,
-      step3: {
-        departureInspection: {
-          id: prev.step3?.departureInspection?.id || `inspection_${Date.now()}`,
-          reservationId: prev.id || '',
-          type: 'departure',
-          mileage: parseInt(mileage) || 0,
-          fuelLevel: fuelLevel,
-          location: inspectionLocation,
-          date: new Date().toISOString().split('T')[0],
-          time: new Date().toTimeString().split(' ')[0],
-          interiorPhotos: photos.filter(p => p.type === 'interior').map(p => p.url),
-          exteriorPhotos: photos.filter(p => p.type === 'exterior').map(p => p.url),
-          inspectionItems: inspectionItems,
-          notes: notes,
-          signature: signature,
-          createdAt: prev.step3?.departureInspection?.createdAt || new Date().toISOString()
+    if (checklistItems.length === 0) return;
+    const saved: any[] = seed?.inspectionItems || [];
+    setResponses(prev => {
+      const next = { ...prev };
+      let changed = false;
+      checklistItems.forEach(item => {
+        if (next[item.id] === undefined) {
+          const match = saved.find(si => si.id === item.id || si.responseId === item.id || (si.name && si.name === item.item_name));
+          next[item.id] = !!match?.checked;
+          changed = true;
         }
-      }
-    }));
-  };
-
-  // Auto-save inspection data when key fields change
-  useEffect(() => {
-    if (mileage || fuelLevel !== 'full' || notes || signature || photos.length > 0 || Object.keys(checklistResponses).length > 0) {
-      saveInspectionData();
-    }
-  }, [mileage, fuelLevel, notes, signature, photos, checklistResponses]);
-
-  const addCustomChecklistItem = async () => {
-    if (!newCustomItem.trim()) return;
-
-    try {
-      const newItem = await DatabaseService.createInspectionChecklistItem({
-        category: selectedCategory,
-        item_name: newCustomItem.trim(),
-        display_order: groupedItems[selectedCategory]?.length || 0
       });
+      return changed ? next : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checklistItems]);
 
-      setChecklistItems(prev => [...prev, newItem]);
-      // initialize response for the newly added item to false (unchecked)
-      setChecklistResponses(prev => ({ ...prev, [newItem.id]: false }));
-      setNewCustomItem('');
-    } catch (error: any) {
-      console.error('Error adding checklist item:', error);
-      // Check if it's an RLS policy error
-      if (error?.code === '42501') {
-        alert(lang === 'fr' 
-          ? 'Erreur: Les politiques de sécurité de la base de données empêchent l\'ajout. Veuillez contacter l\'administrateur.' 
-          : 'خطأ: سياسات الأمان في قاعدة البيانات تمنع الإضافة. يرجى الاتصال بالمسؤول.');
-      } else {
-        alert(lang === 'fr' ? 'Erreur lors de l\'ajout de l\'élément' : 'خطأ في إضافة العنصر');
-      }
-    }
-  };
+  const checkedCount = checklistItems.filter(i => responses[i.id]).length;
 
-  const removeChecklistItem = async (itemId: string) => {
-    const item = checklistItems.find(i => i.id === itemId);
-    setDeleteConfirmation({ show: true, itemId, itemName: item?.item_name || '' });
-  };
-
-  const confirmDeleteItem = async () => {
-    if (!deleteConfirmation.itemId) return;
-
-    try {
-      await DatabaseService.deleteInspectionChecklistItem(deleteConfirmation.itemId);
-      setChecklistItems(prev => prev.filter(item => item.id !== deleteConfirmation.itemId));
-      setDeleteConfirmation({ show: false, itemId: null, itemName: '' });
-    } catch (error: any) {
-      console.error('Error deleting checklist item:', error);
-      // Check if it's an RLS policy error
-      if (error?.code === '42501') {
-        alert(lang === 'fr' 
-          ? 'Erreur: Les politiques de sécurité de la base de données empêchent la suppression. Veuillez contacter l\'administrateur.' 
-          : 'خطأ: سياسات الأمان في قاعدة البيانات تمنع الحذف. يرجى الاتصال بالمسؤول.');
-      } else {
-        alert(lang === 'fr' ? 'Erreur lors de la suppression de l\'élément' : 'خطأ في حذف العنصر');
-      }
-      setDeleteConfirmation({ show: false, itemId: null, itemName: '' });
-    }
-  };
-
-  const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>, type: string) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const result = await uploadInspectionImage(file, undefined, type);
-      if (result.success && result.url) {
-        setPhotos(prev => [...prev, { url: result.url!, type, file }]);
-      } else {
-        alert(result.error || (lang === 'fr' ? 'Erreur lors du téléchargement' : 'خطأ في التحميل'));
-      }
-    } catch (error) {
-      console.error('Error uploading photo:', error);
-      alert(lang === 'fr' ? 'Erreur lors du téléchargement' : 'خطأ في التحميل');
-    }
-  };
-
-  const removePhoto = (index: number) => {
-    setPhotos(prev => prev.filter((_, i) => i !== index));
-  };
-
-  const inspectionCategories = [
-    {
-      key: 'securite',
-      title: lang === 'fr' ? 'Sécurité' : 'الأمان',
-      icon: '🛡️',
-      items: groupedItems.securite || []
-    },
-    {
-      key: 'equipements',
-      title: lang === 'fr' ? 'Équipements' : 'المعدات',
-      icon: '🔧',
-      items: groupedItems.equipements || []
-    },
-    {
-      key: 'confort',
-      title: lang === 'fr' ? 'Confort & Propreté' : 'الراحة والنظافة',
-      icon: '✨',
-      items: groupedItems.confort || []
-    }
-  ];
-
-  // Update formData with inspection data
+  /**
+   * Une seule écriture vers `formData` (l'ancien code en avait deux qui se
+   * marchaient dessus : la seconde écrasait la signature et les photos
+   * « autres » dès qu'un lieu d'inspection était choisi).
+   */
   useEffect(() => {
-    if (mileage && inspectionLocation) {
-      const inspectionData: VehicleInspection = {
-        id: `inspection_${Date.now()}`,
-        reservationId: '',
-        type: 'departure',
-        mileage: parseInt(mileage) || 0,
-        fuelLevel,
-        location: inspectionLocation,
-        date: new Date().toISOString().split('T')[0],
-        time: new Date().toTimeString().split(' ')[0],
-        interiorPhotos: photos.filter(photo => photo.type === 'interior').map(p => p.url),
-        exteriorPhotos: photos.filter(photo => photo.type.includes('exterior')).map(p => p.url),
-        inspectionItems: checklistItems.map((item) => ({
-          id: item.id,
-          name: item.item_name,
-          checked: checklistResponses[item.id] || false,
-          category: item.category === 'securite' ? 'security' :
-                   item.category === 'equipements' ? 'equipment' :
-                   item.category === 'confort' ? 'comfort' : 'cleanliness'
-        })),
-        notes,
-        createdAt: new Date().toISOString()
-      };
-
-      setFormData(prev => ({
+    // Pas d'écriture avant la liste maître : un aller-retour sur l'étape effacerait les réponses.
+    if (isLoadingChecklist) return;
+    const meaningful = checkedCount > 0 || !!signature || photos.length > 0 || !!notes.trim()
+      || fuelLevel !== 'full' || (!!mileage && carMileage !== undefined && Number(mileage) !== carMileage);
+    if (!seed && !meaningful) {
+      // Rien de saisi : aucune inspection n'est créée (la réservation restera en attente).
+      setFormData(prev => (prev.step3?.departureInspection ? { ...prev, step3: { ...prev.step3, departureInspection: null } } : prev));
+      return;
+    }
+    const front = photos.find(p => p.type === 'exterior_front')?.url;
+    const rear = photos.find(p => p.type === 'exterior_rear')?.url;
+    const others = photos.filter(p => p.type === 'other').map(p => p.url);
+    const agency = agencyById(agencies, agencyId);
+    setFormData(prev => {
+      const previous: any = prev.step3?.departureInspection || {};
+      return {
         ...prev,
         step3: {
           ...prev.step3,
-          departureInspection: inspectionData
-        }
-      }));
-    }
-  }, [mileage, fuelLevel, inspectionLocation, notes, photos, checklistItems, checklistResponses, setFormData]);
-
-  // When the checklist items list changes (e.g., after adding/removing items),
-  // merge any stored inspection responses and preserve current UI state.
-  useEffect(() => {
-    const storedInspection = formData.step3?.departureInspection;
-    // Only add missing entries; avoid calling setState if nothing to change
-    setChecklistResponses(prev => {
-      const next: Record<string, boolean> = { ...prev };
-      let needsUpdate = false;
-      checklistItems.forEach((item) => {
-        if (next[item.id] === undefined) {
-          const saved = storedInspection?.inspectionItems?.find((it: any) => it.id === item.id);
-          next[item.id] = saved ? !!saved.checked : false;
-          needsUpdate = true;
-        }
-      });
-      return needsUpdate ? next : prev;
+          departureInspection: {
+            ...previous,
+            id: previous.id || seed?.id || `inspection_${Date.now()}`,
+            reservationId: prev.id || '',
+            type: 'departure',
+            mileage: parseInt(mileage, 10) || 0,
+            fuelLevel,
+            location: agency?.name || seed?.location || prev.step1?.departureLocation || '',
+            agencyId: agencyId || undefined,
+            date: previous.date || seed?.date || localISODate(),
+            time: previous.time || seed?.time || localTime(),
+            interiorPhotos: photos.filter(p => p.type === 'interior').map(p => p.url),
+            // [0] = avant, [1] = arrière : la position fait sens pour l'enregistrement.
+            exteriorPhotos: rear ? [front || '', rear] : front ? [front] : [],
+            exteriorFrontPhoto: front || null,
+            exteriorRearPhoto: rear || null,
+            otherPhotos: others,
+            other_photos: others,
+            inspectionItems: checklistItems.map(item => ({
+              id: item.id,
+              name: item.item_name,
+              checked: !!responses[item.id],
+              category: inspectionCategory(item.category),
+            })),
+            notes,
+            signature,
+            createdAt: previous.createdAt || new Date().toISOString(),
+          } as any,
+        },
+      };
     });
-    // Intentionally only depend on checklistItems to avoid reacting to formData changes
-  }, [checklistItems]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mileage, fuelLevel, agencyId, agencies, notes, signature, photos, checklistItems, responses, isLoadingChecklist]);
+
+  const grouped = checklistItems.reduce((acc, item) => {
+    const group = checklistGroup(item.category) as CheckGroupKey;
+    (acc[group] = acc[group] || []).push(item);
+    return acc;
+  }, {} as Record<CheckGroupKey, any[]>);
+
+  const toggle = (id: string) => setResponses(prev => ({ ...prev, [id]: !prev[id] }));
+  const setAll = (value: boolean) =>
+    setResponses(prev => {
+      const next = { ...prev };
+      checklistItems.forEach(item => { next[item.id] = value; });
+      return next;
+    });
+
+  const describeDbError = (error: any, fallbackFr: string, fallbackAr: string) =>
+    error?.code === '42501'
+      ? T("Vous n'avez pas les droits pour modifier la check-list.", 'ليس لديك صلاحية تعديل قائمة الفحص.')
+      : `${T(fallbackFr, fallbackAr)}${error?.message ? ` (${error.message})` : ''}`;
+
+  const addItem = async (group: CheckGroupKey) => {
+    const name = (newItem[group] || '').trim();
+    if (!name) return;
+    setActionError(null);
+    try {
+      const created = await DatabaseService.createInspectionChecklistItem({
+        category: group,
+        item_name: name,
+        display_order: (grouped[group]?.length || 0) + 1,
+      });
+      setChecklistItems(prev => [...prev, created]);
+      setResponses(prev => ({ ...prev, [created.id]: false }));
+      setNewItem(prev => ({ ...prev, [group]: '' }));
+    } catch (error: any) {
+      console.error('Error adding checklist item:', error);
+      setActionError(describeDbError(error, "Impossible d'ajouter le point de contrôle", 'تعذر إضافة عنصر الفحص'));
+    }
+  };
+
+  const confirmDeleteItem = async () => {
+    if (!toDelete) return;
+    setDeleting(true);
+    setActionError(null);
+    try {
+      await DatabaseService.deleteInspectionChecklistItem(toDelete.id);
+      setChecklistItems(prev => prev.filter(item => item.id !== toDelete.id));
+      setResponses(prev => {
+        const next = { ...prev };
+        delete next[toDelete.id];
+        return next;
+      });
+      setToDelete(null);
+    } catch (error: any) {
+      console.error('Error deleting checklist item:', error);
+      setActionError(describeDbError(error, 'Impossible de supprimer le point de contrôle', 'تعذر حذف عنصر الفحص'));
+      setToDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>, type: PhotoSlot) => {
+    const file = event.target.files?.[0];
+    // Réinitialisé pour pouvoir reprendre la même photo après une suppression.
+    event.target.value = '';
+    if (!file) return;
+    setUploading(type);
+    setActionError(null);
+    try {
+      const result = await uploadInspectionImage(file, undefined, type);
+      if (result.success && result.url) {
+        const url = result.url;
+        // Un seul cliché par emplacement fixe ; « Autres » en accepte plusieurs.
+        setPhotos(prev => (type === 'other'
+          ? [...prev, { url, type }]
+          : [...prev.filter(p => p.type !== type), { url, type }]));
+      } else {
+        setActionError(result.error || T('Échec du téléversement de la photo.', 'فشل رفع الصورة.'));
+      }
+    } catch (error: any) {
+      console.error('Error uploading photo:', error);
+      setActionError(`${T('Échec du téléversement de la photo.', 'فشل رفع الصورة.')} ${error?.message || ''}`);
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  const removePhoto = (index: number) => setPhotos(prev => prev.filter((_, i) => i !== index));
+
+  const mileageBelowCar = !!mileage && carMileage !== undefined && Number(mileage) < carMileage;
 
   return (
-    <div className="space-y-8">
-      <h3 className="text-2xl font-black text-slate-900">
-        🔍 {lang === 'fr' ? 'Inspection de Départ' : 'فحص المغادرة'}
-      </h3>
+    <div className="space-y-5">
+      <StepHeader
+        icon={ClipboardCheck}
+        title={T('Inspection de départ', 'فحص المغادرة')}
+        subtitle={T(
+          'État du véhicule à la remise des clés. Sans point coché, la réservation est enregistrée « en attente ».',
+          'حالة المركبة عند تسليم المفاتيح. بدون أي عنصر محدد، يُحفظ الحجز «قيد الانتظار».',
+        )}
+        actions={checklistItems.length > 0 ? (
+          <Badge tone={checkedCount === 0 ? 'warning' : checkedCount === checklistItems.length ? 'success' : 'info'}>
+            <span className="ds-num">{checkedCount}/{checklistItems.length}</span> {T('contrôlés', 'مفحوصة')}
+          </Badge>
+        ) : undefined}
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Vehicle Info */}
-        <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200">
-          <h4 className="text-lg font-black text-slate-900 mb-4">
-            🚗 {lang === 'fr' ? 'Informations Véhicule' : 'معلومات المركبة'}
-          </h4>
-          {(formData.step2?.selectedCar || formData.car) && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-3">
-                <img
-                  src={(formData.step2?.selectedCar || formData.car)?.images?.[0]}
-                  alt={`${(formData.step2?.selectedCar || formData.car)?.brand} ${(formData.step2?.selectedCar || formData.car)?.model}`}
-                  className="w-16 h-12 rounded-lg object-cover"
-                />
-                <div>
-                  <p className="font-bold text-lg">{(formData.step2?.selectedCar || formData.car)?.brand} {(formData.step2?.selectedCar || formData.car)?.model}</p>
-                  <p className="text-slate-600">{(formData.step2?.selectedCar || formData.car)?.registration}</p>
-                </div>
-              </div>
-              <div className="space-y-2 text-sm border-t border-slate-200 pt-3">
-                <div className="flex justify-between">
-                  <span className="text-slate-600">📋 {lang === 'fr' ? 'Immatriculation' : 'لوحة الترخيص'}:</span>
-                  <span className="font-bold">{(formData.step2?.selectedCar || formData.car)?.registration}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">🎨 {lang === 'fr' ? 'Couleur' : 'اللون'}:</span>
-                  <span className="font-bold">{(formData.step2?.selectedCar || formData.car)?.color}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">📅 {lang === 'fr' ? 'Année' : 'السنة'}:</span>
-                  <span className="font-bold">{(formData.step2?.selectedCar || formData.car)?.year}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">⛽ {lang === 'fr' ? 'Énergie' : 'الوقود'}:</span>
-                  <span className="font-bold">{(formData.step2?.selectedCar || formData.car)?.energy}</span>
-                </div>
-              </div>
+      <AnimatePresence>
+        {actionError && <Notice tone="error" icon={AlertTriangle}>{actionError}</Notice>}
+      </AnimatePresence>
+
+      {car && (
+        <div className="ds-well p-3 sm:p-4 flex items-center gap-3 sm:gap-4 min-w-0">
+          <CarPicture src={car.images?.[0]} alt={`${car.brand} ${car.model}`} className="h-14 w-20 shrink-0 rounded-lg" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-display text-[15px] font-bold text-saas-text-main">
+              {car.brand} <span className="text-saas-primary-via">{car.model}</span>
+            </p>
+            <p className="truncate text-[12px] text-saas-text-muted" dir="auto">
+              {[car.registration, car.color, car.year].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          <div className="hidden sm:grid grid-cols-2 gap-5 text-end shrink-0">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Énergie', 'الطاقة')}</p>
+              <p className="text-[13px] font-semibold text-saas-text-main">{car.energy || '—'}</p>
             </div>
-          )}
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Compteur', 'العداد')}</p>
+              <p className="text-[13px] font-semibold text-saas-text-main ds-num">
+                {carMileage !== undefined ? `${carMileage.toLocaleString('fr-FR')} km` : '—'}
+              </p>
+            </div>
+          </div>
         </div>
+      )}
 
-        {/* Basic Inspection Info */}
-        <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200">
-          <h4 className="text-lg font-black text-slate-900 mb-4">
-            📊 {lang === 'fr' ? 'Informations de Base' : 'المعلومات الأساسية'}
-          </h4>
-          <div className="space-y-4">
-            <div>
-              <label className="block font-bold text-slate-900 mb-2">
-                🛣️ {lang === 'fr' ? 'Kilométrage au Départ' : 'عداد الكيلومترات عند المغادرة'}
-              </label>
-              <input
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <Section title={T('Relevés', 'القراءات')} icon={Gauge}>
+          <div className="p-4 sm:p-5 space-y-4">
+            <Field
+              label={T('Kilométrage au départ (km)', 'عداد المغادرة (كم)')}
+              hint={carMileage ? T(`Compteur actuel du véhicule : ${carMileage.toLocaleString('fr-FR')} km`, `العداد الحالي للمركبة: ${carMileage.toLocaleString('fr-FR')} كم`) : undefined}
+              error={mileageBelowCar ? T('Inférieur au compteur actuel du véhicule.', 'أقل من العداد الحالي للمركبة.') : undefined}
+            >
+              <Input
                 type="number"
+                min={0}
+                inputMode="numeric"
                 value={mileage}
-                onChange={(e) => setMileage(e.target.value)}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent font-bold text-slate-900"
+                onChange={e => setMileage(e.target.value)}
                 placeholder="0"
-                min="0"
               />
-              {/* Always show current car mileage as reference */}
-              {_carMileage !== undefined && _carMileage > 0 && (
-                <div className="mt-1.5 flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded-lg">
-                  <span className="text-blue-500 text-xs">📌</span>
-                  <p className="text-xs font-bold text-blue-700">
-                    {lang === 'fr'
-                      ? `Kilométrage actuel du véhicule : ${_carMileage.toLocaleString()} km`
-                      : `عداد الكيلومترات الحالي للمركبة: ${_carMileage.toLocaleString()} كم`}
-                  </p>
-                </div>
-              )}
+            </Field>
+            <div className="space-y-1.5">
+              <p className="ds-label">{T('Niveau de carburant', 'مستوى الوقود')}</p>
+              <FuelPicker value={fuelLevel} onChange={setFuelLevel} T={T} />
             </div>
-
-            <div>
-              <label className="block font-bold text-slate-900 mb-3">
-                ⛽ {lang === 'fr' ? 'Niveau de Carburant' : 'مستوى الوقود'}
-              </label>
-              <div className="grid grid-cols-5 gap-2">
-                {[
-                  { value: 'full', label: 'PLEIN' },
-                  { value: 'half', label: '1/2' },
-                  { value: 'quarter', label: '1/4' },
-                  { value: 'eighth', label: '1/8' },
-                  { value: 'empty', label: 'VIDE' }
-                ].map((level) => (
-                  <button
-                    key={level.value}
-                    onClick={() => setFuelLevel(level.value as any)}
-                    className={`p-2 text-xs border rounded-lg font-bold transition-colors ${
-                      fuelLevel === level.value
-                        ? 'border-blue-500 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {level.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-900 mb-2">
-                📍 {lang === 'fr' ? 'Lieu d\'Inspection' : 'مكان الفحص'}
-              </label>
-              <select
-                value={selectedInspectionLocation}
-                onChange={(e) => setSelectedInspectionLocation(e.target.value)}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                disabled={isLoadingAgencies}
-              >
-                <option value="">
-                  {isLoadingAgencies 
-                    ? (lang === 'fr' ? 'Chargement...' : 'جاري التحميل...') 
-                    : (lang === 'fr' ? 'Sélectionner une agence...' : 'اختر وكالة...')
-                  }
-                </option>
-                {agencies.map((agency) => (
-                  <option key={agency.id} value={`${agency.name} - ${agency.city}`}>
-                    {agency.name} - {agency.city}
+            <Field label={T("Lieu d'inspection", 'مكان الفحص')}>
+              <Select value={agencyId} onChange={e => setAgencyId(e.target.value)}>
+                <option value="">{T('Sélectionner une agence…', 'اختر وكالة…')}</option>
+                {agencies.map(agency => (
+                  <option key={agency.id} value={agency.id}>
+                    {agency.name}{agency.city ? ` — ${agency.city}` : ''}
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </Field>
           </div>
-        </div>
+        </Section>
 
-        {/* Notes */}
-        <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200">
-          <h4 className="text-lg font-black text-slate-900 mb-4">
-            📝 {lang === 'fr' ? 'Notes d\'Inspection (Optionnel)' : 'ملاحظات الفحص (اختياري)'}
-          </h4>
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            rows={8}
-            placeholder={lang === 'fr' ? 'État général du véhicule, observations particulières...' : 'الحالة العامة للمركبة، ملاحظات خاصة...'}
-          />
-        </div>
+        <Section title={T("Notes d'inspection", 'ملاحظات الفحص')} icon={StickyNote}>
+          <div className="p-4 sm:p-5">
+            <Textarea
+              rows={9}
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+              placeholder={T('État général, rayures, chocs, observations particulières…', 'الحالة العامة، الخدوش، الصدمات، ملاحظات خاصة…')}
+            />
+          </div>
+        </Section>
       </div>
 
-      {/* Inspection Checklist */}
-      <div className="space-y-6">
-        <h4 className="text-xl font-black text-slate-900">
-          ✅ {lang === 'fr' ? 'Contrôle d\'État du Véhicule' : 'فحص حالة المركبة'}
-        </h4>
+      <Section
+        title={T('Points de contrôle', 'نقاط الفحص')}
+        icon={ClipboardCheck}
+        actions={checklistItems.length > 0 ? (
+          <div className="flex items-center gap-1.5">
+            <Button size="xs" variant="outline" icon={Check} onClick={() => setAll(true)}>{T('Tout conforme', 'الكل مطابق')}</Button>
+            <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => setAll(false)}>
+              <span className="hidden sm:inline">{T('Réinitialiser', 'إعادة')}</span>
+            </Button>
+          </div>
+        ) : undefined}
+      >
+        <div className="p-4 sm:p-5 space-y-6">
+          {isLoadingChecklist ? (
+            <LoadingState message={T('Chargement de la check-list…', 'جارٍ تحميل قائمة الفحص…')} />
+          ) : checklistError ? (
+            <Notice tone="error" icon={AlertTriangle}>
+              {T('Impossible de charger la check-list', 'تعذر تحميل قائمة الفحص')} : {checklistError}
+              <span className="block mt-2">
+                <Button size="xs" variant="outline" icon={RotateCcw} onClick={loadChecklist}>{T('Réessayer', 'إعادة المحاولة')}</Button>
+              </span>
+            </Notice>
+          ) : (
+            CHECK_GROUPS.map(group => {
+              const list = grouped[group.key] || [];
+              const ok = list.filter(i => responses[i.id]).length;
+              return (
+                <div key={group.key} className="space-y-2.5">
+                  <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">
+                    <group.icon size={13} className="text-saas-primary-via" /> {T(group.fr, group.ar)}
+                    <span className="ms-auto ds-num">{ok}/{list.length}</span>
+                  </p>
+                  {list.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+                      {list.map(item => {
+                        const on = !!responses[item.id];
+                        return (
+                          <div
+                            key={item.id}
+                            className={`ds-check-card ${on ? 'ds-check-card-on ds-check-success' : ''} !gap-1 !py-1.5 !ps-3 !pe-1.5`}
+                          >
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={on}
+                              onClick={() => toggle(item.id)}
+                              className="flex flex-1 items-center gap-2.5 min-w-0 py-1 text-start"
+                            >
+                              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                                on ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-saas-border text-transparent'
+                              }`}>
+                                <Check size={12} strokeWidth={3} />
+                              </span>
+                              <span className={`truncate text-[13px] font-semibold ${on ? 'text-saas-text-main' : 'text-saas-text-muted'}`}>
+                                {item.item_name}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setToDelete({ id: item.id, name: item.item_name })}
+                              title={T('Retirer de la check-list', 'حذف من قائمة الفحص')}
+                              aria-label={T('Retirer de la check-list', 'حذف من قائمة الفحص')}
+                              className="shrink-0 rounded-lg p-1.5 text-saas-text-muted opacity-60 transition hover:bg-red-500/10 hover:text-red-400 hover:opacity-100"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <form
+                    onSubmit={e => { e.preventDefault(); addItem(group.key); }}
+                    className="flex gap-2"
+                  >
+                    <Input
+                      value={newItem[group.key] || ''}
+                      onChange={e => setNewItem(prev => ({ ...prev, [group.key]: e.target.value }))}
+                      placeholder={T(`Ajouter un point « ${group.fr} »…`, `إضافة عنصر «${group.ar}»…`)}
+                      className="!h-9 !text-[13px]"
+                    />
+                    <Button type="submit" size="sm" variant="outline" icon={Plus} disabled={!newItem[group.key]?.trim()}>
+                      <span className="hidden sm:inline">{T('Ajouter', 'إضافة')}</span>
+                    </Button>
+                  </form>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </Section>
 
-        {inspectionCategories.map((category) => (
-          <div key={category.key} className="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-            <h5 className="text-lg font-black text-slate-900 mb-4 flex items-center gap-2">
-              {category.icon} {category.title}
-            </h5>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
-              {category.items.map((item) => (
-                <div
-                  key={item.id}
-                  className={`flex items-center gap-3 p-3 border-2 rounded-lg transition-all ${
-                    checklistResponses[item.id]
-                      ? 'border-green-500 bg-green-50'
-                      : 'border-red-300 bg-red-50'
+      <Section title={T("Photos de l'état initial", 'صور الحالة الأولية')} icon={Camera}>
+        <div className="p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {PHOTO_SLOTS.map(slot => {
+              const current = slot.type !== 'other' ? photos.find(p => p.type === slot.type) : undefined;
+              const busy = uploading === slot.type;
+              return (
+                <label
+                  key={slot.type}
+                  className={`group relative aspect-[4/3] overflow-hidden rounded-xl border border-dashed border-saas-border bg-saas-bg transition-colors ${
+                    uploading ? 'cursor-wait' : 'cursor-pointer hover:border-saas-primary-via/60'
                   }`}
                 >
-                  <div
-                    onClick={() => toggleChecklistItem(item.id)}
-                    className={`w-5 h-5 rounded-full border-2 flex items-center justify-center cursor-pointer ${
-                      checklistResponses[item.id] ? 'border-green-500 bg-green-500' : 'border-red-300 bg-red-300'
-                    }`}
-                  >
-                    {checklistResponses[item.id] && <Check className="w-3 h-3 text-white" />}
-                  </div>
-                  <span className={`font-bold flex-1 ${checklistResponses[item.id] ? 'text-green-800' : 'text-red-800'}`}>
-                    {item.item_name}
-                  </span>
-                  <button
-                    onClick={() => removeChecklistItem(item.id)}
-                    className="text-red-500 hover:text-red-700 p-1"
-                    title={lang === 'fr' ? 'Supprimer cet élément' : 'حذف هذا العنصر'}
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {/* Add custom item */}
-            <div className="flex gap-2 mt-4">
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="p-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              >
-                <option value="securite">🛡️ Sécurité</option>
-                <option value="equipements">🔧 Équipements</option>
-                <option value="confort">✨ Confort</option>
-              </select>
-              <input
-                type="text"
-                value={newCustomItem}
-                onChange={(e) => setNewCustomItem(e.target.value)}
-                placeholder={lang === 'fr' ? 'Ajouter un élément personnalisé...' : 'إضافة عنصر مخصص...'}
-                className="flex-1 p-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                onKeyPress={(e) => e.key === 'Enter' && addCustomChecklistItem()}
-              />
-              <button
-                onClick={addCustomChecklistItem}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-bold transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Photo Upload */}
-      <div className="bg-orange-50 rounded-2xl p-6 border border-orange-200">
-        <h4 className="text-lg font-black text-orange-900 mb-4">
-          📸 {lang === 'fr' ? 'Photos d\'État Initial' : 'صور الحالة الأولية'}
-        </h4>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-          {/* Upload buttons */}
-          {[
-            { label: 'Extérieur Avant', type: 'exterior_front' },
-            { label: 'Intérieur', type: 'interior' },
-            { label: 'Extérieur Arrière', type: 'exterior_rear' },
-            { label: 'Autres', type: 'other' }
-          ].map((item) => (
-            <div key={item.type} className="relative">
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => handlePhotoUpload(e, item.type)}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-              />
-              <div className="aspect-square border-2 border-dashed border-orange-300 rounded-lg flex flex-col items-center justify-center hover:bg-orange-100 transition-colors">
-                <Upload className="w-8 h-8 text-orange-500 mb-2" />
-                <span className="text-sm text-orange-700 font-bold text-center">
-                  {lang === 'fr' ? item.label : (item.label === 'Extérieur Avant' ? 'الخارج الأمامي' : item.label === 'Intérieur' ? 'الداخل' : item.label === 'Extérieur Arrière' ? 'الخارج الخلفي' : 'أخرى')}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Display uploaded photos */}
-        {photos.length > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {photos.map((photo, index) => {
-              // Resolve possible stored path into absolute URL
-              const resolveUrl = (u?: string) => {
-                if (!u) return u;
-                if (u.startsWith('http')) return u;
-                const base = SUPABASE_URL;
-                if (!base) return u;
-                // If it's already a storage path
-                if (u.startsWith('/')) return `${base}${u}`;
-                if (u.includes('/storage/v1')) return `${base}${u}`;
-                // If it already contains 'inspection' path, just prefix host
-                if (u.includes('inspection')) return `${base}/storage/v1/object/public/${u.replace(/^\/+/, '')}`;
-                // default: assume it's a filename stored in inspection bucket
-                return `${base}/storage/v1/object/public/inspection/${u}`;
-              };
-
-              const src = resolveUrl(photo.url);
-
-              return (
-                <div key={index} className="relative group">
-                  <img
-                    src={src}
-                    alt={`Photo ${index + 1}`}
-                    className="w-full aspect-square object-cover rounded-lg border border-orange-200"
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    disabled={uploading !== null}
+                    onChange={e => handlePhotoUpload(e, slot.type)}
                   />
-                  <button
-                    onClick={() => removePhoto(index)}
-                    className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+                  {current ? (
+                    <>
+                      <img src={resolveStorageUrl(current.url)} alt={T(slot.fr, slot.ar)} className="h-full w-full object-cover" />
+                      <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/75 to-transparent px-2.5 pb-2 pt-6 text-[11px] font-bold text-white">
+                        {T(slot.fr, slot.ar)} · {T('remplacer', 'استبدال')}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="flex h-full flex-col items-center justify-center gap-2 px-2 text-center text-saas-text-muted group-hover:text-saas-text-main">
+                      {busy ? <Loader2 size={22} className="animate-spin" /> : <ImagePlus size={22} />}
+                      <span className="text-[12px] font-semibold">{T(slot.fr, slot.ar)}</span>
+                      {slot.type === 'other' && <span className="text-[10px] opacity-70">{T('plusieurs possibles', 'يمكن عدة صور')}</span>}
+                    </span>
+                  )}
+                </label>
               );
             })}
           </div>
-        )}
-      </div>
 
-      {/* Signature Section */}
-      <div className="bg-gradient-to-r from-purple-50 to-indigo-50 rounded-2xl p-6 border border-purple-200">
-        <h4 className="text-lg font-black text-purple-900 mb-4">
-          ✍️ {lang === 'fr' ? 'Signature du Client' : 'توقيع العميل'}
-        </h4>
-
-        <div className="flex flex-col items-center space-y-4">
-            <div className="w-full max-w-2xl bg-white border-2 border-dashed border-purple-300 rounded-2xl p-4 shadow-inner">
-            <SignaturePad lang={lang} accent="purple" heightClass="h-56 sm:h-72" initialSignature={signature} onSignatureChange={setSignature} />
-          </div>
-          {/* preview raw signature in case canvas doesn't render URL */}
-          {signature && !signature.startsWith('data:') && (
-            <div className="mt-2">
-              <img src={signature} alt="signature" className="max-w-full h-auto border" />
+          {photos.length > 0 && (
+            <div className="flex flex-wrap gap-2.5">
+              {photos.map((photo, index) => {
+                const slot = PHOTO_SLOTS.find(s => s.type === photo.type);
+                return (
+                  <div key={`${photo.url}-${index}`} className="relative">
+                    <img
+                      src={resolveStorageUrl(photo.url)}
+                      alt={slot ? T(slot.fr, slot.ar) : `Photo ${index + 1}`}
+                      className="h-16 w-20 rounded-lg border border-saas-border object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removePhoto(index)}
+                      aria-label={T('Retirer la photo', 'إزالة الصورة')}
+                      className="absolute -top-1.5 -end-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-red-500 text-white shadow"
+                    >
+                      <X size={13} />
+                    </button>
+                    <span className="mt-1 block max-w-20 truncate text-[10px] text-saas-text-muted">{slot ? T(slot.fr, slot.ar) : ''}</span>
+                  </div>
+                );
+              })}
             </div>
           )}
+        </div>
+      </Section>
 
-          <div className="flex items-center gap-3">
-            <input
-              type="checkbox"
-              id="signature-confirm"
-              className="w-5 h-5 text-purple-600 border-purple-300 rounded focus:ring-purple-500"
+      <Section title={T('Signature du client', 'توقيع العميل')} icon={PenLine}>
+        <div className="p-4 sm:p-5">
+          <div className="mx-auto max-w-2xl">
+            <SignaturePad
+              lang={lang}
+              accent="purple"
+              heightClass="h-48 sm:h-64"
+              initialSignature={signature}
+              onSignatureChange={setSignature}
             />
-            <label htmlFor="signature-confirm" className="text-purple-900 font-bold text-sm">
-              {lang === 'fr' ? 'Je confirme avoir inspecté le véhicule et accepte son état actuel' : 'أؤكد أنني قمت بفحص المركبة وأقبل حالتها الحالية'}
-            </label>
           </div>
+          <p className="mt-3 text-center text-[12px] text-saas-text-muted">
+            {T('En signant, le client reconnaît avoir inspecté le véhicule et accepte son état actuel.', 'بالتوقيع، يقر العميل بأنه فحص المركبة ويقبل حالتها الحالية.')}
+          </p>
         </div>
-      </div>
+      </Section>
 
-      {/* Delete Confirmation Modal */}
-      {deleteConfirmation.show && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-red-200"
-          >
-            <div className="flex items-center justify-center w-12 h-12 rounded-full bg-red-100 mx-auto mb-4">
-              <AlertTriangle className="w-6 h-6 text-red-600" />
-            </div>
-            <h3 className="text-xl font-black text-slate-900 text-center mb-2">
-              {lang === 'fr' ? 'Confirmer la suppression' : 'تأكيد الحذف'}
-            </h3>
-            <p className="text-slate-600 text-center mb-6">
-              {lang === 'fr' 
-                ? `Êtes-vous sûr de vouloir supprimer l'élément "${deleteConfirmation.itemName}"?` 
-                : `هل أنت متأكد من حذف "${deleteConfirmation.itemName}"?`}
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setDeleteConfirmation({ show: false, itemId: null, itemName: '' })}
-                className="flex-1 px-4 py-2 border border-slate-200 text-slate-900 rounded-lg font-bold hover:bg-slate-50 transition-colors"
-              >
-                {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-              </button>
-              <button
-                onClick={confirmDeleteItem}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
-              >
-                <X className="w-4 h-4" />
-                {lang === 'fr' ? 'Supprimer' : 'حذف'}
-              </button>
-            </div>
-          </motion.div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={!!toDelete}
+        onClose={() => !deleting && setToDelete(null)}
+        onConfirm={confirmDeleteItem}
+        loading={deleting}
+        tone="danger"
+        icon={Trash2}
+        title={T('Retirer ce point de contrôle ?', 'حذف عنصر الفحص هذا؟')}
+        message={T(
+          `« ${toDelete?.name || ''} » sera retiré de la check-list de toutes les prochaines inspections.`,
+          `سيتم حذف «${toDelete?.name || ''}» من قائمة الفحص لكل عمليات الفحص القادمة.`,
+        )}
+        confirmLabel={T('Retirer', 'حذف')}
+        cancelLabel={T('Annuler', 'إلغاء')}
+      />
     </div>
   );
 };
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ÉTAPE 4 — CLIENT
+   ══════════════════════════════════════════════════════════════════════════ */
 
 export const Step4ClientSelection: React.FC<{
   lang: Language;
   formData: ReservationWizardData;
   setFormData: React.Dispatch<React.SetStateAction<ReservationWizardData>>;
 }> = ({ lang, formData, setFormData }) => {
+  const T = useT(lang);
   const [searchQuery, setSearchQuery] = useState('');
   const [isClientModalOpen, setIsClientModalOpen] = useState(false);
   // Sans recherche : seulement les 6 derniers clients créés.
@@ -2068,25 +1927,24 @@ export const Step4ClientSelection: React.FC<{
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Load the last 6 clients from database
   useEffect(() => {
     const loadClients = async () => {
       setLoading(true);
       try {
-        const list = await DatabaseService.getRecentClients(6);
-        setRecentClients(list);
+        setRecentClients(await DatabaseService.getRecentClients(6));
         setError(null);
       } catch (err: any) {
         console.error('Failed to load clients:', err);
-        setError('Impossible de charger les clients');
+        setError(`${T('Impossible de charger les clients', 'تعذر تحميل العملاء')} : ${err?.message || err}`);
       } finally {
         setLoading(false);
       }
     };
     loadClients();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Recherche serveur avec debounce (couvre les clients hors des 6 récents)
+  // Recherche serveur avec temporisation (couvre les clients hors des 6 récents).
   useEffect(() => {
     const q = searchQuery.trim();
     if (!q) {
@@ -2097,8 +1955,7 @@ export const Step4ClientSelection: React.FC<{
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
-        const results = await DatabaseService.searchClients(q);
-        setSearchResults(results);
+        setSearchResults(await DatabaseService.searchClients(q));
       } catch (err) {
         console.error('Client search failed:', err);
         setSearchResults([]);
@@ -2110,159 +1967,105 @@ export const Step4ClientSelection: React.FC<{
   }, [searchQuery]);
 
   const isSearchMode = searchQuery.trim().length > 0;
-  const filteredClients = isSearchMode ? searchResults : recentClients;
+  const clients = isSearchMode ? searchResults : recentClients;
+  const selected = formData.step4?.selectedClient;
+
+  const select = (client: Client) => setFormData(prev => ({ ...prev, step4: { selectedClient: client } }));
 
   const handleSaveClient = async (clientData: Partial<Client>): Promise<void> => {
     try {
       const created = await DatabaseService.createClient(clientData as Omit<Client, 'id' | 'createdAt'>);
       setRecentClients(prev => [created, ...prev].slice(0, 6));
-
-      // Auto-select the newly created client and close modal
-      setFormData(prev => ({
-        ...prev,
-        step4: { selectedClient: created }
-      }));
+      select(created);
       setIsClientModalOpen(false);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error saving client:', err);
-      throw new Error(lang === 'fr' ? 'Erreur lors de l\'enregistrement' : 'خطأ في الحفظ');
+      throw new Error(`${T("Erreur lors de l'enregistrement du client", 'خطأ في حفظ العميل')}${err?.message ? ` : ${err.message}` : ''}`);
     }
   };
 
+  const initials = (c: Client) => `${(c.firstName || '?')[0] || ''}${(c.lastName || '')[0] || ''}`.toUpperCase();
+
+  // Le client choisi reste visible même s'il n'apparaît pas dans la liste courante.
+  const list = selected && !clients.some(c => c.id === selected.id) && !isSearchMode ? [selected, ...clients] : clients;
+
   return (
-    <div className="space-y-8">
-      <h3 className="text-2xl font-black text-slate-900">
-        👤 {lang === 'fr' ? 'Sélection du Client' : 'اختيار العميل'}
-      </h3>
+    <div className="space-y-5">
+      <StepHeader
+        icon={User}
+        title={T('Client', 'العميل')}
+        subtitle={T('Recherchez un client existant ou créez sa fiche.', 'ابحث عن عميل موجود أو أنشئ ملفه.')}
+        actions={<Button icon={UserPlus} onClick={() => setIsClientModalOpen(true)}>{T('Nouveau client', 'عميل جديد')}</Button>}
+      />
 
-      {/* Error Display */}
-      {error && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-red-50 border border-red-200 rounded-2xl p-4"
-        >
-          <p className="text-red-600 font-medium">⚠️ {error}</p>
-        </motion.div>
-      )}
+      <SearchField
+        value={searchQuery}
+        onChange={setSearchQuery}
+        placeholder={T('Rechercher : nom, téléphone, permis…', 'ابحث: الاسم، الهاتف، الرخصة…')}
+      />
 
-      {/* Search and Add New */}
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="flex-1 relative">
-          <Search className="absolute left-4 top-3 text-saas-text-muted" size={18} />
-          <input
-            type="text"
-            placeholder={lang === 'fr' ? 'Rechercher un client...' : 'ابحث عن عميل...'}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="input-saas pl-10 w-full"
-          />
-        </div>
-        <button
-          onClick={() => setIsClientModalOpen(true)}
-          className="btn-saas-primary whitespace-nowrap w-full sm:w-auto justify-center"
-        >
-          <Plus size={18} />
-          {lang === 'fr' ? 'Nouveau Client' : 'عميل جديد'}
-        </button>
-      </div>
+      <AnimatePresence>
+        {error && <Notice tone="error" icon={AlertTriangle}>{error}</Notice>}
+      </AnimatePresence>
 
-      {/* Indication : 6 derniers clients ou résultats de recherche */}
       {!loading && (
-        <p className="text-xs font-bold uppercase tracking-widest text-saas-text-muted">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">
           {isSearchMode
-            ? (lang === 'fr' ? `🔎 Résultats de recherche (${filteredClients.length})` : `🔎 نتائج البحث (${filteredClients.length})`)
-            : (lang === 'fr' ? '🕒 Les 6 derniers clients — utilisez la recherche pour trouver les autres' : '🕒 آخر 6 عملاء — استخدم البحث للعثور على الآخرين')}
+            ? `${T('Résultats de recherche', 'نتائج البحث')} (${clients.length})`
+            : T('Derniers clients — utilisez la recherche pour trouver les autres', 'آخر العملاء — استخدم البحث للعثور على الآخرين')}
         </p>
       )}
 
-      {/* Loading State */}
       {loading || searching ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-saas-primary-via"></div>
-        </div>
-      ) : filteredClients.length === 0 ? (
-        <div className="text-center py-12">
-          <div className="text-6xl opacity-30 mb-4">👥</div>
-          <p className="text-saas-text-muted font-semibold">
-            {lang === 'fr' ? 'Aucun client trouvé' : 'لم يتم العثور على عملاء'}
-          </p>
-        </div>
+        <LoadingState message={searching ? T('Recherche…', 'جارٍ البحث…') : T('Chargement des clients…', 'جارٍ تحميل العملاء…')} />
+      ) : list.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title={T('Aucun client trouvé', 'لم يتم العثور على عملاء')}
+          message={isSearchMode ? T('Vérifiez l’orthographe ou créez une nouvelle fiche.', 'تحقق من الكتابة أو أنشئ ملفًا جديدًا.') : undefined}
+          action={<Button icon={UserPlus} onClick={() => setIsClientModalOpen(true)}>{T('Créer le client', 'إنشاء العميل')}</Button>}
+        />
       ) : (
-        /* Client List */
-        <motion.div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          <AnimatePresence mode="popLayout">
-            {filteredClients.map((client) => (
-              <motion.div
+        <div role="radiogroup" aria-label={T('Clients', 'العملاء')} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {list.map((client, index) => {
+            const on = selected?.id === client.id;
+            return (
+              <motion.button
                 key={client.id}
-                layout
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                onClick={() => setFormData(prev => ({
-                  ...prev,
-                  step4: { selectedClient: client }
-                }))}
-                className={`border-2 rounded-xl p-4 cursor-pointer transition-all hover:scale-105 ${
-                  formData.step4?.selectedClient?.id === client.id
-                    ? 'border-saas-primary-via bg-blue-50 shadow-lg'
-                    : 'border-saas-border hover:border-saas-primary-muted hover:shadow-md'
-                }`}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => select(client)}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: Math.min(index, 8) * 0.03 }}
+                className={`ds-check-card ${on ? 'ds-check-card-on ds-check-primary' : ''} !items-center text-start`}
               >
-                <div className="text-center">
-                  {client.profilePhoto ? (
-                    <img
-                      src={client.profilePhoto}
-                      alt={`${client.firstName} ${client.lastName}`}
-                      className="w-16 h-16 rounded-full object-cover mx-auto mb-3 border-2 border-saas-primary-muted"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-full mx-auto mb-3 border-2 border-saas-primary-muted flex items-center justify-center bg-saas-bg">
-                      <span className="text-2xl">👤</span>
-                    </div>
-                  )}
-                  <p className="font-bold text-sm text-saas-text-main">{client.firstName} {client.lastName}</p>
-                  <p className="text-saas-text-muted text-xs">📱 {client.phone}</p>
-                  <p className="text-saas-text-muted text-xs">🆔 {client.licenseNumber}</p>
-                </div>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </motion.div>
+                {client.profilePhoto ? (
+                  <img src={client.profilePhoto} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
+                ) : (
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-saas-primary-via/15 font-display text-[14px] font-bold text-saas-primary-via">
+                    {initials(client)}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-bold text-saas-text-main">{client.firstName} {client.lastName}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-saas-text-muted">
+                    {client.phone && <span className="inline-flex items-center gap-1" dir="ltr"><Phone size={11} /> {client.phone}</span>}
+                    {client.licenseNumber && <span className="inline-flex items-center gap-1"><IdCard size={11} /> {client.licenseNumber}</span>}
+                  </span>
+                </span>
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                  on ? 'border-transparent bg-saas-primary-via text-white' : 'border-saas-border text-transparent'
+                }`}>
+                  <Check size={13} strokeWidth={3} />
+                </span>
+              </motion.button>
+            );
+          })}
+        </div>
       )}
 
-      {/* Selected Client Summary */}
-      {formData.step4?.selectedClient && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-linear-to-r from-green-50 to-emerald-50 rounded-2xl p-6 border border-green-200"
-        >
-          <h4 className="text-lg font-black text-green-900 mb-4 flex items-center gap-2">
-            <CheckCircle size={20} />
-            {lang === 'fr' ? 'Client Sélectionné' : 'العميل المختار'}
-          </h4>
-          <div className="flex items-center gap-4">
-            {formData.step4.selectedClient.profilePhoto ? (
-              <img
-                src={formData.step4.selectedClient.profilePhoto}
-                alt={`${formData.step4.selectedClient.firstName} ${formData.step4.selectedClient.lastName}`}
-                className="w-12 h-12 rounded-full object-cover"
-              />
-            ) : (
-              <div className="w-12 h-12 rounded-full flex items-center justify-center bg-green-200">
-                <span className="text-lg">👤</span>
-              </div>
-            )}
-            <div>
-              <p className="font-bold text-lg text-saas-text-main">{formData.step4.selectedClient.firstName} {formData.step4.selectedClient.lastName}</p>
-              <p className="text-saas-text-muted">{formData.step4.selectedClient.phone}</p>
-            </div>
-          </div>
-        </motion.div>
-      )}
-
-      {/* Client Modal */}
       <ClientModal
         isOpen={isClientModalOpen}
         onClose={() => setIsClientModalOpen(false)}
@@ -2273,168 +2076,181 @@ export const Step4ClientSelection: React.FC<{
   );
 };
 
-// Step: Protection Assurance selection (before Services)
+/* ══════════════════════════════════════════════════════════════════════════
+   ÉTAPE 5 — ASSURANCE DE PROTECTION
+   (n'était plus affichée : le forfait ne pouvait pas être choisi à la création)
+   ══════════════════════════════════════════════════════════════════════════ */
+
 export const Step5ProtectionAssurance: React.FC<{
   lang: Language;
   formData: ReservationWizardData;
   setFormData: React.Dispatch<React.SetStateAction<ReservationWizardData>>;
 }> = ({ lang, formData, setFormData }) => {
+  const T = useT(lang);
   const [assurances, setAssurances] = useState<ProtectionAssurance[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const load = async () => {
+    let cancelled = false;
+    (async () => {
       try {
         setLoading(true);
-        setAssurances(await DatabaseService.getProtectionAssurances());
-      } catch (err) {
+        const list = await DatabaseService.getProtectionAssurances();
+        if (!cancelled) setAssurances(list || []);
+      } catch (err: any) {
         console.error('Error loading protection assurances:', err);
-        setAssurances([]);
+        if (!cancelled) { setAssurances([]); setError(err?.message || String(err)); }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    };
-    load();
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   const selected = formData.protectionAssurance || null;
-
-  // Nombre de jours (pour afficher le coût total du forfait)
-  const days = (() => {
-    const d1 = formData.step1?.departureDate;
-    const d2 = formData.step1?.returnDate;
-    if (!d1 || !d2) return 0;
-    return Math.max(0, Math.ceil((new Date(d2).getTime() - new Date(d1).getTime()) / (1000 * 60 * 60 * 24)));
-  })();
-
-  const selectAssurance = (a: ProtectionAssurance | null) => {
+  const days = rentalDays(formData.step1?.departureDate, formData.step1?.returnDate);
+  const selectAssurance = (a: ProtectionAssurance | null) =>
     setFormData(prev => ({ ...prev, protectionAssurance: a || undefined }));
-  };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-2xl font-black text-slate-900">
-          🛡️ {lang === 'fr' ? 'Assurance de Protection' : 'تأمين الحماية'}
-        </h3>
-        <p className="text-slate-500 text-sm mt-1">
-          {lang === 'fr'
-            ? 'Sélectionnez un forfait de protection (optionnel) — chaque élément couvert est affiché avec son statut'
-            : 'اختر باقة حماية (اختياري) — يتم عرض كل عنصر مشمول مع حالته'}
+    <Section
+      title={T('Assurance de protection', 'تأمين الحماية')}
+      icon={ShieldCheck}
+      actions={<Badge tone={selected ? 'success' : 'neutral'}>{selected ? selected.name : T('Aucune', 'بدون')}</Badge>}
+    >
+      <div className="p-4 sm:p-5 space-y-3">
+        <p className="text-[13px] text-saas-text-muted">
+          {T('Forfait facultatif, facturé par jour de location.', 'باقة اختيارية تُحتسب عن كل يوم كراء.')}
         </p>
-      </div>
-
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-        </div>
-      ) : assurances.length === 0 ? (
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-10 text-center">
-          <div className="text-5xl opacity-30 mb-3">🛡️</div>
-          <p className="font-bold text-slate-700">{lang === 'fr' ? 'Aucune assurance de protection disponible' : 'لا يوجد تأمين حماية متاح'}</p>
-          <p className="text-slate-500 text-sm mt-1">
-            {lang === 'fr' ? 'Créez-en dans « Protection & Services »' : 'أنشئها في «الحماية والخدمات»'}
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {/* Option "aucune assurance" */}
-          <button
-            type="button"
-            onClick={() => selectAssurance(null)}
-            className={`text-left rounded-2xl p-5 border-2 transition-all ${
-              !selected ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white hover:border-indigo-300'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-black text-slate-900">{lang === 'fr' ? 'Sans assurance' : 'بدون تأمين'}</span>
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center ${!selected ? 'bg-indigo-500 text-white' : 'border-2 border-slate-300'}`}>
-                {!selected && <Check size={14} strokeWidth={3} />}
+        {error && <Notice tone="error" icon={AlertTriangle}>{T('Impossible de charger les forfaits', 'تعذر تحميل الباقات')} : {error}</Notice>}
+        {loading ? (
+          <LoadingState message={T('Chargement des forfaits…', 'جارٍ تحميل الباقات…')} />
+        ) : (
+          <div role="radiogroup" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!selected}
+              onClick={() => selectAssurance(null)}
+              className={`ds-check-card ${!selected ? 'ds-check-card-on ds-check-neutral' : ''} !items-start text-start`}
+            >
+              <span className="ds-panel-icon !h-9 !w-9 shrink-0"><ShieldOff size={16} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-bold text-saas-text-main">{T('Sans assurance', 'بدون تأمين')}</span>
+                <span className="block text-[12px] text-saas-text-muted">{T('Aucun forfait de protection', 'لا باقة حماية')}</span>
               </span>
-            </div>
-            <p className="text-slate-500 text-sm mt-2">{lang === 'fr' ? 'Aucun forfait de protection' : 'لا باقة حماية'}</p>
-          </button>
+              <RadioDot on={!selected} />
+            </button>
 
-          {assurances.map(a => {
-            const isSel = selected?.id === a.id;
-            return (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => selectAssurance(a)}
-                className={`text-left rounded-2xl p-5 border-2 transition-all flex flex-col ${
-                  isSel ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white hover:border-indigo-300'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="min-w-0">
-                    <h4 className="font-black text-slate-900 truncate">{a.name}</h4>
-                    <p className="text-indigo-600 font-black text-sm">
-                      {a.pricePerDay.toLocaleString()} DA/{lang === 'fr' ? 'jour' : 'يوم'}
-                    </p>
-                  </div>
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 ${isSel ? 'bg-indigo-500 text-white' : 'border-2 border-slate-300'}`}>
-                    {isSel && <Check size={14} strokeWidth={3} />}
+            {assurances.map(a => {
+              const on = selected?.id === a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => selectAssurance(a)}
+                  className={`ds-check-card ${on ? 'ds-check-card-on ds-check-primary' : ''} !flex-col !items-stretch !gap-3 text-start`}
+                >
+                  <span className="flex items-start gap-3">
+                    <span className="ds-panel-icon !h-9 !w-9 shrink-0"><ShieldCheck size={16} /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-bold text-saas-text-main">{a.name}</span>
+                      <span className="block text-[12px] font-bold text-saas-primary-via ds-num">
+                        {formatMoney(a.pricePerDay || 0, 'DZD')} / {T('jour', 'يوم')}
+                      </span>
+                    </span>
+                    <RadioDot on={on} />
                   </span>
-                </div>
-
-                {a.items.length > 0 && (
-                  <ul className="space-y-1.5 flex-1">
-                    {a.items.map(item => (
-                      <li key={item.linkId || item.itemId} className="flex items-center gap-2 text-sm">
-                        <span className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${
-                          item.status ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-500'
-                        }`}>
-                          {item.status ? <Check size={12} strokeWidth={3} /> : <X size={12} strokeWidth={3} />}
+                  {a.items?.length > 0 && (
+                    <span className="block space-y-1">
+                      {a.items.map(item => (
+                        <span key={item.linkId || item.itemId} className="flex items-center gap-2 text-[12px]">
+                          <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${
+                            item.status ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'
+                          }`}>
+                            {item.status ? <Check size={10} strokeWidth={3} /> : <X size={10} strokeWidth={3} />}
+                          </span>
+                          <span className={item.status ? 'text-saas-text-main' : 'text-saas-text-muted line-through'}>{item.name}</span>
                         </span>
-                        <span className={item.status ? 'text-slate-700' : 'text-slate-400 line-through'}>{item.name}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {days > 0 && (
-                  <div className="mt-3 pt-3 border-t border-slate-200 flex justify-between text-xs">
-                    <span className="text-slate-500">{days} {lang === 'fr' ? 'jour(s)' : 'يوم'}</span>
-                    <span className="font-black text-indigo-600">{(a.pricePerDay * days).toLocaleString()} DA</span>
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+                      ))}
+                    </span>
+                  )}
+                  {days > 0 && (
+                    <span className="flex items-center justify-between border-t border-saas-border pt-2 text-[12px]">
+                      <span className="text-saas-text-muted">{days} {T(days > 1 ? 'jours' : 'jour', 'يوم')}</span>
+                      <span className="font-bold text-saas-text-main ds-num">{formatMoney((a.pricePerDay || 0) * days, 'DZD')}</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {!loading && !error && assurances.length === 0 && (
+          <p className="flex items-center gap-1.5 text-[12px] text-saas-text-muted">
+            <Info size={13} /> {T('Aucun forfait : créez-en dans « Protection & services ».', 'لا توجد باقات: أنشئها في «الحماية والخدمات».')}
+          </p>
+        )}
+      </div>
+    </Section>
   );
 };
 
-// Step 5: Additional Services
+const RadioDot: React.FC<{ on: boolean }> = ({ on }) => (
+  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+    on ? 'border-transparent bg-saas-primary-via text-white' : 'border-saas-border text-transparent'
+  }`}>
+    <Check size={11} strokeWidth={3} />
+  </span>
+);
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ÉTAPE 5 — SERVICES ET CHAUFFEUR
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/** Ligne d'affectation du chauffeur : une ligne de service à 0 DA portant `driver_id`. */
+const isDriverLine = (s: any) => !!(s?.driver_id || s?.driverId || s?.isDriverLine);
+
 export const Step5AdditionalServices: React.FC<{
   lang: Language;
   formData: ReservationWizardData;
   setFormData: React.Dispatch<React.SetStateAction<ReservationWizardData>>;
-}> = ({ lang, formData, setFormData }) => {
+  /** L'assistant de création affiche son propre titre au-dessus de la protection. */
+  showHeader?: boolean;
+}> = ({ lang, formData, setFormData, showHeader = true }) => {
+  const T = useT(lang);
   const [services, setServices] = useState<any[]>([]);
-  const [drivers, setDrivers] = useState<any[]>([]);
   const [loadingServices, setLoadingServices] = useState(true);
+  const [servicesError, setServicesError] = useState<string | null>(null);
+  const [drivers, setDrivers] = useState<any[]>([]);
   const [loadingDrivers, setLoadingDrivers] = useState(false);
-  const [selectedDriver, setSelectedDriver] = useState<any>(null);
-  const [driverCaution, setDriverCaution] = useState(0);
   const [newService, setNewService] = useState({ name: '', price: 0, description: '', category: 'service' });
   const [showNewServiceForm, setShowNewServiceForm] = useState(false);
-  const [showDriverList, setShowDriverList] = useState(false);
-  const [deleteConfirmation, setDeleteConfirmation] = useState<{ show: boolean; serviceId: string | null; serviceName: string }>({ show: false, serviceId: null, serviceName: '' });
+  const [creating, setCreating] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState<{ serviceId: string; serviceName: string } | null>(null);
+  const [deletingService, setDeletingService] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Load services from database on mount
+  const selectedServices: any[] = formData.step5?.additionalServices || [];
+  const driverLine = selectedServices.find(isDriverLine);
+  const [driverOn, setDriverOn] = useState(!!driverLine);
+  const [driverCaution, setDriverCaution] = useState<number | ''>(
+    driverLine ? Number(driverLine.driver_caution ?? driverLine.driverCaution ?? 0) || '' : '',
+  );
+  const assignedDriverId: string | null = driverLine ? (driverLine.driver_id || driverLine.driverId || null) : null;
+
   useEffect(() => {
     const loadServices = async () => {
       try {
         setLoadingServices(true);
-        const dbServices = await DatabaseService.getServices();
-        setServices(dbServices);
-      } catch (err) {
+        setServices(await DatabaseService.getServices());
+      } catch (err: any) {
         console.error('Error loading services:', err);
         setServices([]);
+        setServicesError(err?.message || String(err));
       } finally {
         setLoadingServices(false);
       }
@@ -2442,512 +2258,452 @@ export const Step5AdditionalServices: React.FC<{
     loadServices();
   }, []);
 
-  // Ensure selected services are properly maintained when services load
+  // Rapproche les services déjà choisis (lignes `reservation_services` en
+  // modification) de la liste maître, sans perdre leurs champs propres.
   useEffect(() => {
-    if (services.length > 0 && formData.step5?.additionalServices) {
-      // Check if all selected services still exist in the loaded services
-      // For editing existing reservations, the services come from reservation_services table
-      // We need to match them with the master services table
-      const validServices = formData.step5.additionalServices.map(selectedService => {
-        // Try to find matching service in master services table
-        const matchingMasterService = services.find(masterService => {
-          const masterName = masterService.name || masterService.service_name;
-          const selectedName = (selectedService.name || selectedService.service_name);
-          const idsMatch = masterService.id && (masterService.id === selectedService.id || masterService.id === selectedService.originalServiceId || masterService.id === selectedService.service_id);
-          const namesMatch = masterName && selectedName && masterName === selectedName;
-          const categoriesMatch = !selectedService.category || masterService.category === selectedService.category;
-          return categoriesMatch && (idsMatch || namesMatch);
-        });
-
-        // If found, use the master service data but keep the selected service's additional fields
-        if (matchingMasterService) {
-          return {
-            ...matchingMasterService,
-            ...selectedService, // Keep any additional fields like driver_id, driver_caution
-            originalServiceId: matchingMasterService.id // Ensure we have the master service ID
-          };
-        }
-
-        // If not found in master services, keep the selected service as-is
-        return selectedService;
+    if (services.length === 0 || !formData.step5?.additionalServices) return;
+    const current = formData.step5.additionalServices;
+    const validServices = current.map((selectedService: any) => {
+      if (isDriverLine(selectedService)) return selectedService;
+      const match = services.find(masterService => {
+        const masterName = masterService.name || masterService.service_name;
+        const selectedName = selectedService.name || selectedService.service_name;
+        const idsMatch = masterService.id && (masterService.id === selectedService.id || masterService.id === selectedService.originalServiceId || masterService.id === selectedService.service_id);
+        const namesMatch = masterName && selectedName && masterName === selectedName;
+        const categoriesMatch = !selectedService.category || masterService.category === selectedService.category;
+        return categoriesMatch && (idsMatch || namesMatch);
       });
-
-      // Only update if the services actually changed
-      const servicesChanged = validServices.length !== formData.step5.additionalServices.length ||
-        validServices.some((service, index) => {
-          const original = formData.step5.additionalServices[index];
-          const originalName = original?.name || original?.service_name;
-          const newName = service?.name || service?.service_name;
-          return !original || newName !== originalName || service.category !== original.category;
-        });
-
-      if (servicesChanged) {
-        setFormData(prev => ({
-          ...prev,
-          step5: {
-            additionalServices: validServices
-          }
-        }));
-      }
+      return match ? { ...match, ...selectedService, originalServiceId: match.id } : selectedService;
+    });
+    const changed = validServices.some((service: any, index: number) => {
+      const original: any = current[index];
+      return (service?.name || service?.service_name) !== (original?.name || original?.service_name)
+        || service.category !== original.category
+        || service.originalServiceId !== original.originalServiceId;
+    });
+    if (changed) {
+      setFormData(prev => ({ ...prev, step5: { ...prev.step5, additionalServices: validServices } }));
     }
-  }, [services]); // Only depend on services, not formData.step5.additionalServices
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services]);
 
-  // Load drivers when toggle is clicked
   const loadDrivers = async () => {
-    if (drivers.length > 0) {
-      setShowDriverList(!showDriverList);
-      return;
-    }
+    if (drivers.length > 0 || loadingDrivers) return;
     try {
       setLoadingDrivers(true);
-      const dbDrivers = await DatabaseService.getDrivers();
-      setDrivers(dbDrivers);
-      setShowDriverList(true);
-    } catch (err) {
+      setDrivers(await DatabaseService.getDrivers());
+    } catch (err: any) {
       console.error('Error loading drivers:', err);
       setDrivers([]);
+      setActionError(`${T('Impossible de charger les chauffeurs', 'تعذر تحميل السائقين')} : ${err?.message || err}`);
     } finally {
       setLoadingDrivers(false);
     }
   };
+  useEffect(() => { if (driverOn) loadDrivers(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [driverOn]);
+
+  /** Remplace la ligne d'affectation du chauffeur (ou la retire quand `driver` est nul). */
+  const applyDriver = (driver: any | null, caution: number) => {
+    setFormData(prev => {
+      const rest = (prev.step5?.additionalServices || []).filter((s: any) => !isDriverLine(s));
+      const next = driver
+        ? [...rest, {
+            id: `driver-${driver.id}`,
+            category: 'service' as const,
+            name: `${T('Chauffeur', 'سائق')} — ${driver.fullName}`,
+            description: driver.phone || '',
+            price: 0,
+            selected: true,
+            isDriverLine: true,
+            driver_id: driver.id,
+            driver_caution: caution || 0,
+          }]
+        : rest;
+      return { ...prev, step5: { ...prev.step5, additionalServices: next } };
+    });
+  };
 
   const servicesEqual = (master: any, selected: any) => {
-    if (!master || !selected) return false;
-    const masterId = master.id;
+    if (!master || !selected || isDriverLine(selected)) return false;
     const selId = selected.id || selected.originalServiceId || selected.service_id;
     const masterName = master.name || master.service_name;
     const selName = selected.name || selected.service_name;
-
-    if (masterId && selId && masterId === selId) return true;
-    if (masterName && selName && masterName === selName) return true;
-    return false;
+    if (master.id && selId && master.id === selId) return true;
+    if (master.id && selected.originalServiceId && master.id === selected.originalServiceId) return true;
+    return !!(masterName && selName && masterName === selName);
   };
 
-  const toggleService = (service: any) => {
-    const currentServices = formData.step5?.additionalServices || [];
-    const isSelected = currentServices.some(s => servicesEqual(service, s) || servicesEqual(s, service));
+  const isSelected = (service: any) => selectedServices.some(s => servicesEqual(service, s));
 
-    if (isSelected) {
-      setFormData(prev => ({
+  const toggleService = (service: any) => {
+    setFormData(prev => {
+      const current: any[] = prev.step5?.additionalServices || [];
+      const on = current.some(s => servicesEqual(service, s));
+      return {
         ...prev,
         step5: {
-          additionalServices: currentServices.filter(s => !(servicesEqual(s, service) || servicesEqual(service, s)))
-        }
-      }));
-    } else {
-      // Add the service with the original service ID for reference
-      const serviceToAdd = {
-        ...service,
-        originalServiceId: service.id // Keep reference to original service
+          ...prev.step5,
+          additionalServices: on
+            ? current.filter(s => !servicesEqual(service, s))
+            : [...current, { ...service, originalServiceId: service.id }],
+        },
       };
-      setFormData(prev => ({
-        ...prev,
-        step5: {
-          additionalServices: [...currentServices, serviceToAdd]
-        }
-      }));
-    }
+    });
   };
 
   const createNewService = async () => {
-    if (newService.name && newService.price > 0) {
-      try {
-        const created = await DatabaseService.createService({
-          category: newService.category,
-          name: newService.name,
-          description: newService.description,
-          price: newService.price,
-        });
-
-        setServices(prev => [...prev, created]);
-        toggleService(created);
-
-        setNewService({
-          name: '',
-          price: 0,
-          description: '',
-          category: 'service'
-        });
-        setShowNewServiceForm(false);
-      } catch (err) {
-        console.error('Error creating service:', err);
-        alert(lang === 'fr' ? 'Erreur lors de la création du service' : 'خطأ في إنشاء الخدمة');
-      }
+    if (!newService.name.trim() || newService.price <= 0) return;
+    setCreating(true);
+    setActionError(null);
+    try {
+      const created = await DatabaseService.createService({
+        category: newService.category,
+        name: newService.name.trim(),
+        description: newService.description,
+        price: newService.price,
+      });
+      setServices(prev => [...prev, created]);
+      toggleService(created);
+      setNewService({ name: '', price: 0, description: '', category: 'service' });
+      setShowNewServiceForm(false);
+    } catch (err: any) {
+      console.error('Error creating service:', err);
+      setActionError(`${T('Erreur lors de la création du service', 'خطأ في إنشاء الخدمة')} : ${err?.message || err}`);
+    } finally {
+      setCreating(false);
     }
-  };
-
-  const deleteService = async (serviceId: string) => {
-    setDeleteConfirmation({ show: true, serviceId, serviceName: services.find(s => s.id === serviceId)?.name || '' });
   };
 
   const confirmDelete = async () => {
-    if (!deleteConfirmation.serviceId) return;
-
+    if (!deleteConfirmation) return;
+    setDeletingService(true);
     try {
       await DatabaseService.deleteService(deleteConfirmation.serviceId);
+      const removed = services.find(s => s.id === deleteConfirmation.serviceId);
       setServices(prev => prev.filter(s => s.id !== deleteConfirmation.serviceId));
-      
-      // Remove from selected services if it was selected
-      const currentServices = formData.step5?.additionalServices || [];
-      if (currentServices.some(s => s.id === deleteConfirmation.serviceId)) {
+      if (removed) {
         setFormData(prev => ({
           ...prev,
-          step5: {
-            additionalServices: currentServices.filter(s => s.id !== deleteConfirmation.serviceId)
-          }
+          step5: { ...prev.step5, additionalServices: (prev.step5?.additionalServices || []).filter((s: any) => !servicesEqual(removed, s)) },
         }));
       }
-
-      setDeleteConfirmation({ show: false, serviceId: null, serviceName: '' });
-    } catch (err) {
+      setDeleteConfirmation(null);
+    } catch (err: any) {
       console.error('Error deleting service:', err);
-      alert(lang === 'fr' ? 'Erreur lors de la suppression du service' : 'خطأ في حذف الخدمة');
-      setDeleteConfirmation({ show: false, serviceId: null, serviceName: '' });
+      setActionError(`${T('Erreur lors de la suppression du service', 'خطأ في حذف الخدمة')} : ${err?.message || err}`);
+      setDeleteConfirmation(null);
+    } finally {
+      setDeletingService(false);
     }
   };
 
+  const extras = selectedServices.filter((s: any) => !isAgencyDeliveryService(s));
+  const extrasTotal = extras.reduce((sum: number, s: any) => sum + (Number(s.price) || 0), 0);
+
+  const CATEGORIES: { value: string; fr: string; ar: string }[] = [
+    { value: 'service', fr: 'Service', ar: 'خدمة' },
+    { value: 'equipment', fr: 'Équipement', ar: 'معدات' },
+    { value: 'insurance', fr: 'Assurance', ar: 'تأمين' },
+    { value: 'decoration', fr: 'Décoration', ar: 'ديكور' },
+  ];
+
   return (
-    <div className="space-y-8">
-      <h3 className="text-2xl font-black text-slate-900">
-        🛠️ {lang === 'fr' ? 'Services Supplémentaires' : 'الخدمات الإضافية'}
-      </h3>
-
-      {/* Add New Service Button */}
-      <div className="flex justify-end">
-        <button
-          onClick={() => setShowNewServiceForm(true)}
-          className="btn-saas-primary"
-        >
-          <Plus className="w-4 h-4 inline mr-2" />
-          {lang === 'fr' ? 'Créer un Service' : 'إنشاء خدمة'}
-        </button>
-      </div>
-
-      {/* Loading State */}
-      {loadingServices ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-saas-primary-via"></div>
-        </div>
-      ) : services.length === 0 ? (
-        <div className="text-center py-12">
-          <div className="text-6xl opacity-30 mb-4">🛠️</div>
-          <p className="text-saas-text-muted font-semibold">
-            {lang === 'fr' ? 'Aucun service disponible' : 'لا توجد خدمات متاحة'}
-          </p>
-        </div>
-      ) : (
-        /* Available Services */
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {services.map((service) => {
-            const isSelected = formData.step5?.additionalServices?.some(s => 
-              servicesEqual(service, s) || servicesEqual(s, service)
-            );
-
-            return (
-              <motion.div
-                key={service.id}
-                onClick={() => toggleService(service)}
-                whileHover={{ scale: 1.02 }}
-                className={`border-2 rounded-2xl p-6 cursor-pointer transition-all group relative ${
-                  isSelected
-                    ? 'border-green-500 bg-green-50 shadow-lg'
-                    : 'border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                {/* Delete Button */}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteService(service.id);
-                  }}
-                  className="absolute bottom-3 right-3 bg-red-500 hover:bg-red-600 text-white p-2 rounded-full transition-colors"
-                  title={lang === 'fr' ? 'Supprimer ce service' : 'حذف هذه الخدمة'}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <h4 className="font-bold text-lg text-slate-900">{service.name}</h4>
-                    <p className="text-slate-600 text-sm mb-2">{service.description}</p>
-                    <p className="font-bold text-green-700">{service.price.toLocaleString()} DA</p>
-                  </div>
-                  <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
-                    isSelected ? 'border-green-500 bg-green-500' : 'border-slate-300'
-                  }`}>
-                    {isSelected && <CheckCircle className="w-4 h-4 text-white" />}
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })}
-        </div>
+    <div className="space-y-5">
+      {showHeader && (
+        <StepHeader
+          icon={Sparkles}
+          title={T('Services et chauffeur', 'الخدمات والسائق')}
+          subtitle={T('Tout est facultatif.', 'كلها اختيارية.')}
+        />
       )}
 
-      {/* Chauffeur Selection */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl p-6 border border-blue-200">
-        <h4 className="text-lg font-black text-blue-900 mb-4">
-          🚗 {lang === 'fr' ? 'Chauffeur (Optionnel)' : 'السائق (اختياري)'}
-        </h4>
-
-        <div className="flex items-center justify-between mb-4">
-          <span className="font-bold text-blue-900">
-            {lang === 'fr' ? 'Activer le chauffeur' : 'تفعيل السائق'}
-          </span>
-          <button
-            onClick={loadDrivers}
-            disabled={loadingDrivers}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50 ${
-              selectedDriver ? 'bg-blue-600' : 'bg-gray-200'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                selectedDriver ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </button>
-        </div>
-
-        {/* Driver List */}
-        {showDriverList && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="space-y-3 mt-4 pt-4 border-t border-blue-200"
-          >
-            {loadingDrivers ? (
-              <div className="flex items-center justify-center py-6">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-              </div>
-            ) : drivers.length === 0 ? (
-              <p className="text-blue-700 text-center py-4">
-                {lang === 'fr' ? 'Aucun chauffeur disponible' : 'لا توجد سائقين متاحين'}
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {drivers.map((driver) => (
-                  <div
-                    key={driver.id}
-                    onClick={() => {
-                      setSelectedDriver(driver);
-                      setShowDriverList(false);
-                    }}
-                    className={`p-4 rounded-lg border-2 cursor-pointer transition-all ${
-                      selectedDriver?.id === driver.id
-                        ? 'border-blue-500 bg-blue-50'
-                        : 'border-slate-200 hover:border-blue-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center text-white font-bold text-sm">
-                        {driver.fullName.charAt(0)}
-                      </div>
-                      <div className="flex-1">
-                        <p className="font-bold">{driver.fullName}</p>
-                        <p className="text-slate-600 text-sm">📱 {driver.phone}</p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </motion.div>
-        )}
-
-        {/* Selected Driver */}
-        {selectedDriver && (
-          <div className="mt-4 p-4 bg-white rounded-lg border border-blue-200">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 bg-blue-500 rounded-full flex items-center justify-center text-white font-bold text-lg">
-                {selectedDriver.fullName.charAt(0)}
-              </div>
-              <div className="flex-1">
-                <p className="font-bold text-lg">{selectedDriver.fullName}</p>
-                <p className="text-blue-700">📱 {selectedDriver.phone}</p>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Caution Amount */}
-      {selectedDriver && (
-        <div className="bg-gradient-to-r from-yellow-50 to-orange-50 rounded-2xl p-6 border border-yellow-200">
-          <label className="block font-bold text-yellow-900 mb-2">
-            💰 {lang === 'fr' ? 'Caution Requise (DA)' : 'الضمان المطلوب (دج)'}
-          </label>
-          <input
-            type="number"
-            value={driverCaution}
-            onChange={(e) => setDriverCaution(Number(e.target.value))}
-            placeholder="0"
-            className="w-full p-3 border border-yellow-200 rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent"
-          />
-        </div>
-      )}
-
-      {/* Selected Services Summary */}
-      {formData.step5?.additionalServices && formData.step5.additionalServices.length > 0 && (
-        <div className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-2xl p-6 border border-blue-200">
-          <h4 className="text-lg font-black text-blue-900 mb-4">
-            🛒 {lang === 'fr' ? 'Services Sélectionnés' : 'الخدمات المختارة'}
-          </h4>
-          <div className="space-y-2">
-            {formData.step5.additionalServices.map((service) => (
-              <div key={service.id} className="flex justify-between items-center">
-                <span className="font-bold">{service.name}</span>
-                <span className="font-bold text-blue-700">{service.price.toLocaleString()} DA</span>
-              </div>
-            ))}
-            {selectedDriver && driverCaution > 0 && (
-              <div className="flex justify-between items-center">
-                <span className="font-bold">💰 {lang === 'fr' ? 'Caution Chauffeur' : 'ضمان السائق'}</span>
-                <span className="font-bold text-blue-700">{driverCaution.toLocaleString()} DA</span>
-              </div>
-            )}
-            <div className="border-t border-blue-300 pt-2 mt-4">
-              <div className="flex justify-between items-center text-lg font-black">
-                <span>{lang === 'fr' ? 'Total Suppléments' : 'إجمالي الملاحق'}</span>
-                <span>
-                  {(
-                    formData.step5.additionalServices.reduce((sum, s) => sum + s.price, 0) +
-                    (selectedDriver && driverCaution > 0 ? driverCaution : 0)
-                  ).toLocaleString()} DA
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* New Service Modal */}
       <AnimatePresence>
-        {showNewServiceForm && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto"
-            >
-              <h3 className="text-xl font-black text-slate-900 mb-6">
-                ➕ {lang === 'fr' ? 'Créer un Service' : 'إنشاء خدمة'}
-              </h3>
+        {actionError && <Notice tone="error" icon={AlertTriangle}>{actionError}</Notice>}
+      </AnimatePresence>
 
-              <div className="space-y-6">
-                {/* Service Category */}
-                <div>
-                  <label className="block font-bold text-slate-900 mb-2">
-                    📂 {lang === 'fr' ? 'Catégorie' : 'الفئة'}
-                  </label>
-                  <select
-                    value={newService.category}
-                    onChange={(e) => setNewService(prev => ({ ...prev, category: e.target.value }))}
-                    className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+      <Section
+        title={T('Services supplémentaires', 'الخدمات الإضافية')}
+        icon={Package}
+        actions={<Button size="xs" variant="outline" icon={Plus} onClick={() => setShowNewServiceForm(true)}>{T('Nouveau service', 'خدمة جديدة')}</Button>}
+      >
+        <div className="p-4 sm:p-5">
+          {loadingServices ? (
+            <LoadingState message={T('Chargement des services…', 'جارٍ تحميل الخدمات…')} />
+          ) : servicesError ? (
+            <Notice tone="error" icon={AlertTriangle}>{T('Impossible de charger les services', 'تعذر تحميل الخدمات')} : {servicesError}</Notice>
+          ) : services.length === 0 ? (
+            <p className="flex items-center gap-1.5 text-[13px] text-saas-text-muted">
+              <Info size={14} /> {T('Aucun service pour le moment : créez-en un avec « Nouveau service ».', 'لا توجد خدمات حاليًا: أنشئ واحدة عبر «خدمة جديدة».')}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {services.map(service => {
+                const on = isSelected(service);
+                return (
+                  <div
+                    key={service.id}
+                    className={`ds-check-card ${on ? 'ds-check-card-on ds-check-success' : ''} !items-start !gap-1 !pe-1.5`}
                   >
-                    <option value="service">🛠️ {lang === 'fr' ? 'Service' : 'خدمة'}</option>
-                    <option value="equipment">🔧 {lang === 'fr' ? 'Équipement' : 'معدات'}</option>
-                    <option value="insurance">🛡️ {lang === 'fr' ? 'Assurance' : 'تأمين'}</option>
-                    <option value="decoration">🎉 {lang === 'fr' ? 'Décoration' : 'ديكور'}</option>
-                  </select>
-                </div>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={on}
+                      onClick={() => toggleService(service)}
+                      className="flex flex-1 items-start gap-3 min-w-0 text-start"
+                    >
+                      <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                        on ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-saas-border text-transparent'
+                      }`}>
+                        <Check size={12} strokeWidth={3} />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[14px] font-bold text-saas-text-main">{service.name}</span>
+                        {service.description && (
+                          <span className="block text-[12px] text-saas-text-muted line-clamp-2">{service.description}</span>
+                        )}
+                        <span className="mt-1 block text-[13px] font-bold text-emerald-400 ds-num">{formatMoney(Number(service.price) || 0, 'DZD')}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteConfirmation({ serviceId: service.id, serviceName: service.name })}
+                      title={T('Supprimer ce service', 'حذف هذه الخدمة')}
+                      aria-label={T('Supprimer ce service', 'حذف هذه الخدمة')}
+                      className="shrink-0 rounded-lg p-1.5 text-saas-text-muted opacity-60 transition hover:bg-red-500/10 hover:text-red-400 hover:opacity-100"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </Section>
 
-                {/* Service Details */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <input
-                    placeholder={lang === 'fr' ? 'Nom du service' : 'اسم الخدمة'}
-                    value={newService.name}
-                    onChange={(e) => setNewService(prev => ({ ...prev, name: e.target.value }))}
-                    className="p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  />
-                  <input
-                    type="number"
-                    placeholder={lang === 'fr' ? 'Prix (DA)' : 'السعر (دج)'}
-                    value={newService.price || ''}
-                    onChange={(e) => setNewService(prev => ({ ...prev, price: Number(e.target.value) }))}
-                    className="p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  />
-                </div>
-
-                <textarea
-                  placeholder={lang === 'fr' ? 'Description du service (optionnel)' : 'وصف الخدمة (اختياري)'}
-                  value={newService.description}
-                  onChange={(e) => setNewService(prev => ({ ...prev, description: e.target.value }))}
-                  className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  rows={3}
-                />
+      <Section
+        title={T('Chauffeur', 'السائق')}
+        icon={User}
+        actions={
+          <Switch
+            checked={driverOn}
+            onChange={v => {
+              setDriverOn(v);
+              if (!v) applyDriver(null, 0);
+            }}
+            label={driverOn ? T('Avec chauffeur', 'مع سائق') : T('Sans chauffeur', 'بدون سائق')}
+          />
+        }
+      >
+        <Reveal open={driverOn}>
+          <div className="p-4 sm:p-5 space-y-4">
+            {loadingDrivers ? (
+              <LoadingState message={T('Chargement des chauffeurs…', 'جارٍ تحميل السائقين…')} />
+            ) : drivers.length === 0 ? (
+              <Notice tone="info" icon={Info}>
+                {T('Aucun chauffeur enregistré : ajoutez un membre de type « Chauffeur » dans Équipe.', 'لا يوجد سائق مسجل: أضف عضوًا من نوع «سائق» في الفريق.')}
+              </Notice>
+            ) : (
+              <div role="radiogroup" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                {drivers.map(driver => {
+                  const on = assignedDriverId === driver.id;
+                  return (
+                    <button
+                      key={driver.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => applyDriver(driver, Number(driverCaution) || 0)}
+                      className={`ds-check-card ${on ? 'ds-check-card-on ds-check-primary' : ''} text-start`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-saas-primary-via/15 font-bold text-saas-primary-via">
+                        {(driver.fullName || '?').charAt(0).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-bold text-saas-text-main">{driver.fullName}</span>
+                        {driver.phone && <span className="block text-[12px] text-saas-text-muted" dir="ltr">{driver.phone}</span>}
+                      </span>
+                      <RadioDot on={on} />
+                    </button>
+                  );
+                })}
               </div>
+            )}
+            <Field
+              label={T('Caution chauffeur (DA)', 'ضمان السائق (دج)')}
+              hint={T(
+                "Remboursable : elle n'entre pas dans le total. Pour facturer le chauffeur, cochez aussi le service correspondant ci-dessus.",
+                'قابلة للاسترداد: لا تدخل في المجموع. لفوترة السائق، اختر أيضًا الخدمة المناسبة أعلاه.',
+              )}
+            >
+              <Input
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={driverCaution}
+                onChange={e => {
+                  const v = e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0);
+                  setDriverCaution(v);
+                  const current = drivers.find(d => d.id === assignedDriverId);
+                  if (current) applyDriver(current, Number(v) || 0);
+                }}
+                placeholder="0"
+                className="sm:max-w-xs"
+              />
+            </Field>
+          </div>
+        </Reveal>
+        {!driverOn && (
+          <p className="px-4 sm:px-5 py-4 text-[13px] text-saas-text-muted">
+            {T('Le client conduit lui-même le véhicule.', 'العميل يقود المركبة بنفسه.')}
+          </p>
+        )}
+      </Section>
 
-              <div className="flex gap-3 mt-6">
-                <button
-                  onClick={() => setShowNewServiceForm(false)}
-                  className="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 rounded-lg"
-                >
-                  {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-                </button>
-                <button
-                  onClick={createNewService}
-                  disabled={!newService.name || newService.price <= 0}
-                  className="flex-1 btn-saas-primary disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:translate-y-0"
-                >
-                  {lang === 'fr' ? 'Créer Service' : 'إنشاء الخدمة'}
-                </button>
-              </div>
-            </motion.div>
+      <AnimatePresence>
+        {extras.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="ds-panel ds-panel-success"
+          >
+            <p className="ds-panel-title"><Receipt size={15} /> {T('Options retenues', 'الخيارات المختارة')}</p>
+            <div className="mt-2 divide-y divide-saas-border">
+              {extras.map((service: any, i: number) => (
+                <div key={service.id || i} className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
+                  <span className="truncate text-saas-text-main">{service.name || service.service_name}</span>
+                  <span className="font-semibold text-saas-text-main ds-num">{formatMoney(Number(service.price) || 0, 'DZD')}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 flex items-center justify-between border-t border-saas-border pt-2 text-[14px] font-bold text-saas-text-main">
+              <span>{T('Total des options', 'مجموع الخيارات')}</span>
+              <span className="ds-num">{formatMoney(extrasTotal, 'DZD')}</span>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Delete Confirmation Modal */}
-      {deleteConfirmation.show && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-red-200"
-          >
-            <div className="flex items-center justify-center w-12 h-12 rounded-full bg-red-100 mx-auto mb-4">
-              <AlertTriangle className="w-6 h-6 text-red-600" />
-            </div>
-            <h3 className="text-xl font-black text-slate-900 text-center mb-2">
-              {lang === 'fr' ? 'Confirmer la suppression' : 'تأكيد الحذف'}
-            </h3>
-            <p className="text-slate-600 text-center mb-6">
-              {lang === 'fr' 
-                ? `Êtes-vous sûr de vouloir supprimer le service "${deleteConfirmation.serviceName}"?` 
-                : `هل أنت متأكد من حذف "${deleteConfirmation.serviceName}"?`}
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setDeleteConfirmation({ show: false, serviceId: null, serviceName: '' })}
-                className="flex-1 px-4 py-2 border border-slate-200 text-slate-900 rounded-lg font-bold hover:bg-slate-50 transition-colors"
-              >
-                {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-              </button>
-              <button
-                onClick={confirmDelete}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
-              >
-                <X className="w-4 h-4" />
-                {lang === 'fr' ? 'Supprimer' : 'حذف'}
-              </button>
-            </div>
-          </motion.div>
+      <Modal
+        open={showNewServiceForm}
+        onClose={() => !creating && setShowNewServiceForm(false)}
+        title={T('Nouveau service', 'خدمة جديدة')}
+        subtitle={T('Ajouté au catalogue et sélectionné pour cette réservation.', 'تُضاف إلى الكتالوج وتُختار لهذا الحجز.')}
+        icon={Plus}
+        size="md"
+        dismissable={!creating}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowNewServiceForm(false)} disabled={creating}>{T('Annuler', 'إلغاء')}</Button>
+            <Button
+              icon={Check}
+              onClick={createNewService}
+              loading={creating}
+              disabled={!newService.name.trim() || newService.price <= 0}
+            >
+              {T('Créer le service', 'إنشاء الخدمة')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label={T('Catégorie', 'الفئة')}>
+            <Select value={newService.category} onChange={e => setNewService(prev => ({ ...prev, category: e.target.value }))}>
+              {CATEGORIES.map(c => <option key={c.value} value={c.value}>{T(c.fr, c.ar)}</option>)}
+            </Select>
+          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label={T('Nom du service', 'اسم الخدمة')} required>
+              <Input value={newService.name} onChange={e => setNewService(prev => ({ ...prev, name: e.target.value }))} />
+            </Field>
+            <Field label={T('Prix (DA)', 'السعر (دج)')} required>
+              <Input
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={newService.price || ''}
+                onChange={e => setNewService(prev => ({ ...prev, price: Math.max(0, Number(e.target.value) || 0) }))}
+              />
+            </Field>
+          </div>
+          <Field label={T('Description (facultatif)', 'الوصف (اختياري)')}>
+            <Textarea rows={3} value={newService.description} onChange={e => setNewService(prev => ({ ...prev, description: e.target.value }))} />
+          </Field>
         </div>
-      )}
+      </Modal>
+
+      <ConfirmDialog
+        open={!!deleteConfirmation}
+        onClose={() => !deletingService && setDeleteConfirmation(null)}
+        onConfirm={confirmDelete}
+        loading={deletingService}
+        tone="danger"
+        icon={Trash2}
+        title={T('Supprimer ce service ?', 'حذف هذه الخدمة؟')}
+        message={T(
+          `« ${deleteConfirmation?.serviceName || ''} » sera retiré du catalogue des services.`,
+          `سيتم حذف «${deleteConfirmation?.serviceName || ''}» من كتالوج الخدمات.`,
+        )}
+        confirmLabel={T('Supprimer', 'حذف')}
+        cancelLabel={T('Annuler', 'إلغاء')}
+      />
     </div>
   );
 };
 
-// Step 6: Final Pricing
+/* ══════════════════════════════════════════════════════════════════════════
+   ÉTAPE 6 — TARIF ET PAIEMENT
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/** Ajoute `n` jours à une date AAAA-MM-JJ, sans dépendre du fuseau horaire. */
+const addDaysISO = (date: string, n: number) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Ligne d'une décomposition de prix. */
+const PriceLine: React.FC<{
+  label: React.ReactNode;
+  value: React.ReactNode;
+  hint?: React.ReactNode;
+  strike?: boolean;
+  tone?: 'success' | 'muted';
+  strong?: boolean;
+}> = ({ label, value, hint, strike, tone, strong }) => (
+  <div className="flex items-start justify-between gap-3 py-2">
+    <div className="min-w-0">
+      <p className={`text-[13px] text-saas-text-main ${strong ? 'font-bold' : ''}`}>{label}</p>
+      {hint && <p className="mt-0.5 text-[11px] text-saas-text-muted">{hint}</p>}
+    </div>
+    <span className={`shrink-0 text-[13px] ds-num ${strong ? 'font-bold' : 'font-semibold'} ${
+      tone === 'success' ? 'text-emerald-400' : tone === 'muted' ? 'text-saas-text-muted' : 'text-saas-text-main'
+    } ${strike ? 'line-through' : ''}`}>
+      {value}
+    </span>
+  </div>
+);
+
+/** Champ de montant, symbole monétaire en fin de champ. */
+const MoneyInput = linkableControl<React.FC<React.InputHTMLAttributes<HTMLInputElement> & { symbol: string }>>(({
+  symbol, className = '', ...rest
+}) => (
+  <div className="relative">
+    <Input type="number" inputMode="decimal" min={0} {...rest} className={`!pe-11 text-end font-bold ds-num ${className}`} />
+    <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-[12px] font-bold text-saas-text-muted">
+      {symbol}
+    </span>
+  </div>
+));
+
+/** Petit pictogramme de ligne d'option. */
+const OptionIcon: React.FC<{ icon: React.ComponentType<{ size?: number; className?: string }> }> = ({ icon: Icon }) => (
+  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-saas-primary-via/15 text-saas-primary-via">
+    <Icon size={15} />
+  </span>
+);
+
 export const Step6FinalPricing: React.FC<{
   lang: Language;
   formData: ReservationWizardData;
@@ -2959,43 +2715,41 @@ export const Step6FinalPricing: React.FC<{
   // before the client has been selected in the alternative flow).
   hideClientInfo?: boolean;
 }> = ({ lang, formData, setFormData, inspectionMode, initialData, agencies, hideClientInfo = false }) => {
+  const T = useT(lang);
+  // Véhicule de l'étape 2 (création) ou de la réservation (modification / inspection).
+  const selectedCar = formData.step2?.selectedCar || (formData as any).car;
+
   const [tvaEnabled, setTvaEnabled] = useState(false);
-  const [tvaRate, setTvaRate] = useState(19); // Default TVA rate
+  const [tvaRate, setTvaRate] = useState(19);
   const [paymentNotes, setPaymentNotes] = useState('');
-  // Total forcé par l'agence. '' ⇒ on suit le total calculé (pas de case à cocher).
+  // Total forcé par l'agence. '' ⇒ on suit le total calculé.
   const [manualTotal, setManualTotal] = useState<number | ''>('');
   const [cautionEnabled, setCautionEnabled] = useState(true);
   const [editedDeposit, setEditedDeposit] = useState<number | ''>('');
 
   // Devise dans laquelle le client règle la location.
   const [paymentCurrency, setPaymentCurrency] = useState<Currency>('DZD');
-  // Acompte saisi par l'agence, exprimé dans `paymentCurrency`.
-  // '' ⇒ pas encore touché : l'acompte suit le total (le client règle la totalité).
+  // Acompte saisi, exprimé dans `paymentCurrency`. '' ⇒ il suit le total.
   const [advanceInput, setAdvanceInput] = useState<number | ''>('');
 
-  // Multi-currency caution states
+  // Caution multi-devise
   const [cautionCurrency, setCautionCurrency] = useState<'DZD' | 'EUR'>('DZD');
   const [euroAmount, setEuroAmount] = useState<number | ''>('');
-  // Peut être vidé pendant la saisie, d'où le '' — la valeur est renormalisée à l'enregistrement.
+  // Peut être vidé pendant la saisie, d'où le '' — renormalisé à l'enregistrement.
   // Ce taux sert à la fois à la caution et à la conversion du total.
   const [euroRate, setEuroRate] = useState<number | ''>(DEFAULT_EUR_RATE);
   // Tant que l'agence n'a pas fixé son taux, on suit celui déduit du véhicule.
-  // Une saisie manuelle (ou un taux déjà enregistré) fige la valeur.
   const [rateTouched, setRateTouched] = useState(false);
-  // « Frais de livraison » (`step6.deliveryFee`) : sert désormais à l'option
-  // « Livraison à l'aéroport d'Alger », à la charge du client UNIQUEMENT pour les
-  // locations de moins de 10 jours (cf. bloc dédié plus bas). À partir de
-  // 10 jours la livraison est gratuite pour le client (à la charge du
-  // propriétaire, couverte par le forfait longue durée du rapport) : le montant
-  // est alors remis à 0 pour ne pas le facturer.
+
+  // « Livraison à l'aéroport d'Alger » (`step6.deliveryFee`, en DA) : proposée
+  // pour toute durée ; seul le payeur change avec la durée (cf. utils/deliveryFee).
   const deliveryFee: number = Number(formData.step6?.deliveryFee) || 0;
   const setDeliveryFee = (amount: number) =>
     setFormData(prev => ({ ...prev, step6: { ...prev.step6, deliveryFee: Math.max(0, amount) } }));
 
   // ── Livraison d'agence (aller / retour) ─────────────────────────────────────
-  // Calculée depuis les tarifs des agences de départ et de retour choisies à
-  // l'étape 1, puis librement activable / désactivable / ajustable ici. Elle
-  // est recalculée si l'utilisateur change d'agence.
+  // Calculée depuis les tarifs des agences de départ et de retour, puis librement
+  // activable / ajustable ici. Recalculée si l'utilisateur change d'agence.
   const depAgencyId = formData.step1?.departureAgencyId || formData.step1?.departureAgency || '';
   const retAgencyId = formData.step1?.returnAgencyId || formData.step1?.returnAgency || depAgencyId;
   const agencyKey = `${depAgencyId}|${retAgencyId}`;
@@ -3017,140 +2771,90 @@ export const Step6FinalPricing: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agencies, agencyKey]);
   const updateDeliveryLeg = (leg: 'aller' | 'retour', patch: Partial<AgencyDeliverySelection['aller']>) =>
-    setAgencyDelivery(prev => prev ? { ...prev, [leg]: { ...prev[leg], ...patch } } : prev);
+    setAgencyDelivery(prev => (prev ? { ...prev, [leg]: { ...prev[leg], ...patch } } : prev));
 
-  // Assurance Serenity : l'éditeur a été retiré de l'étape paiement, mais la valeur
-  // enregistrée est conservée telle quelle pour les réservations existantes.
+  // Assurance Serenity : l'éditeur a été retiré, mais la valeur enregistrée est
+  // conservée telle quelle pour les réservations existantes.
   const [assuranceEnabled, setAssuranceEnabled] = useState(false);
   const [assurancePercentage, setAssurancePercentage] = useState<number | ''>('');
 
-  const hasInitialized = React.useRef(false);
-
-  // TVA rates options
+  const hasInitialized = useRef(false);
   const tvaRates = [0, 9, 19, 21];
 
-  // Log on component mount
+  // Reprise des valeurs déjà saisies (retour sur l'étape) ou enregistrées (modification).
   useEffect(() => {
-    return () => {
-    };
-  }, []);
+    if ((formData as any).id && hasInitialized.current) hasInitialized.current = false;
+    if (hasInitialized.current || !formData.step6) return;
+    hasInitialized.current = true;
+    const s6: any = formData.step6;
 
-  // Initialize from existing step6 data (only once per reservation)
+    setTvaEnabled(!!s6.tvaApplied);
+    setTvaRate(Number(s6.tvaRate) || 19);
+    setPaymentNotes(s6.paymentNotes || '');
+    if (s6.cautionEnabled === false) setCautionEnabled(false);
+
+    const savedPaymentCurrency: Currency = s6.paymentCurrency === 'EUR' ? 'EUR' : 'DZD';
+    setPaymentCurrency(savedPaymentCurrency);
+    const savedRate = s6.euroRate || DEFAULT_EUR_RATE;
+    setManualTotal(s6.isManualTotal && s6.totalPrice ? fromDzd(Number(s6.totalPrice), savedPaymentCurrency, savedRate) : '');
+
+    // L'acompte est stocké en DZD ; on le réaffiche dans la devise de règlement.
+    // Un acompte explicitement fixé (même à 0) est conservé tel quel.
+    const savedAdvance = s6.advancePayment;
+    const explicitAdvance = s6.advanceIsAuto === false;
+    setAdvanceInput(
+      savedAdvance === undefined || savedAdvance === null || (savedAdvance === 0 && !explicitAdvance)
+        ? ''
+        : fromDzd(Number(savedAdvance), savedPaymentCurrency, savedRate),
+    );
+
+    setCautionCurrency(s6.cautionCurrency === 'EUR' ? 'EUR' : 'DZD');
+    setEuroAmount(s6.euroAmount === undefined || s6.euroAmount === null ? '' : s6.euroAmount);
+    setEuroRate(savedRate);
+    // Un taux déjà négocié fait foi : il ne doit pas être écrasé par celui du véhicule.
+    if (s6.euroRate) setRateTouched(true);
+
+    setAssuranceEnabled(!!s6.assuranceEnabled);
+    setAssurancePercentage(s6.assurancePercentage || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [(formData as any).id]);
+
+  // Caution : celle déjà saisie pour CE véhicule, sinon celle de sa fiche.
   useEffect(() => {
-    // Reset initialization flag if formData.id changes (different reservation being edited)
-    if ((formData as any).id && hasInitialized.current) {
-      hasInitialized.current = false;
+    const s6: any = formData.step6 || {};
+    const saved = s6.caution_amount_dzd ?? formData.deposit;
+    const sameCar = !s6.cautionCarId || s6.cautionCarId === selectedCar?.id;
+    if (saved !== undefined && saved !== null && saved !== '' && sameCar) {
+      setEditedDeposit(Number(saved) || 0);
+    } else if (selectedCar) {
+      setEditedDeposit(Number(selectedCar.deposit) || 0);
     }
-    
-    if (!hasInitialized.current && formData.step6) {
-      hasInitialized.current = true;
-      setTvaEnabled(formData.step6.tvaApplied || false);
-      setTvaRate(19); // Default
-      setPaymentNotes(formData.step6.paymentNotes || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCar?.id]);
 
-      // Devise de règlement + total forcé (le total forcé est stocké en DZD).
-      const savedPaymentCurrency: Currency =
-        (formData.step6 as any).paymentCurrency === 'EUR' ? 'EUR' : 'DZD';
-      setPaymentCurrency(savedPaymentCurrency);
-
-      const savedRate = (formData.step6 as any).euroRate || DEFAULT_EUR_RATE;
-      if (formData.step6.isManualTotal && formData.step6.totalPrice) {
-        setManualTotal(fromDzd(Number(formData.step6.totalPrice), savedPaymentCurrency, savedRate));
-      } else {
-        setManualTotal('');
-      }
-
-      // L'acompte est stocké en DZD ; on le réaffiche dans la devise de règlement.
-      const savedAdvance = formData.step6.advancePayment;
-      setAdvanceInput(
-        savedAdvance === undefined || savedAdvance === null || savedAdvance === 0
-          ? ''
-          : fromDzd(Number(savedAdvance), savedPaymentCurrency, savedRate)
-      );
-
-      // Initialize currency fields
-      const savedCurrency = (formData.step6 as any).cautionCurrency || 'DZD';
-      const savedEuroAmount = (formData.step6 as any).euroAmount || '';
-      const savedEuroRate = savedRate;
-      const savedCautionDzd = (formData.step6 as any).caution_amount_dzd;
-      
-      console.log('💾 STEP6 INITIALIZATION:');
-      console.log('   ├─ cautionCurrency:', savedCurrency);
-      console.log('   ├─ euroAmount:', savedEuroAmount);
-      console.log('   ├─ euroRate:', savedEuroRate);
-      console.log('   ├─ caution_amount_dzd:', savedCautionDzd);
-      console.log('   ├─ assuranceEnabled:', (formData.step6 as any).assuranceEnabled);
-      console.log('   └─ assurancePercentage:', (formData.step6 as any).assurancePercentage);
-      
-      setCautionCurrency(savedCurrency);
-      setEuroAmount(savedEuroAmount);
-      setEuroRate(savedEuroRate);
-      // Un taux déjà négocié fait foi : il ne doit pas être écrasé par celui du véhicule.
-      if ((formData.step6 as any).euroRate) setRateTouched(true);
-      
-      // Initialize editedDeposit from saved caution_amount_dzd if it differs from default
-      if (savedCautionDzd && savedCautionDzd !== deposit) {
-        console.log('💾 Setting editedDeposit from saved caution_amount_dzd:', savedCautionDzd);
-        setEditedDeposit(savedCautionDzd);
-      } else if (savedCautionDzd) {
-        setEditedDeposit(savedCautionDzd);
-      }
-      
-      // Initialize assurance fields
-      setAssuranceEnabled((formData.step6 as any).assuranceEnabled || false);
-      setAssurancePercentage((formData.step6 as any).assurancePercentage || '');
-    }
-  }, [(formData as any).id]); // Reinitialize when editing a different reservation
-
-  // Initialize editedDeposit from formData or selectedCar
+  // Caution saisie en euros : sa contre-valeur en dinars suit le montant et le taux.
   useEffect(() => {
-    if (formData.deposit) {
-      setEditedDeposit(formData.deposit);
-    } else if (formData.step2?.selectedCar) {
-      setEditedDeposit(formData.step2.selectedCar.deposit || 0);
-    } else if ((formData as any).car) {
-      setEditedDeposit((formData as any).car.deposit || 0);
-    }
-  }, [formData.step2?.selectedCar, (formData as any).car]);
-
-  // Auto-calculate DZD from EUR
-  useEffect(() => {
-    if (cautionCurrency === 'EUR' && euroAmount && euroRate) {
-      const dzd = Math.round(Number(euroAmount) * Number(euroRate));
-      setEditedDeposit(dzd);
+    if (cautionCurrency === 'EUR' && euroAmount !== '' && euroRate) {
+      setEditedDeposit(Math.round(Number(euroAmount) * Number(euroRate)));
     }
   }, [cautionCurrency, euroAmount, euroRate]);
 
-  // Calculate pricing
-  // Get car data from either step2 (new flow) or car (existing reservation/inspection)
-  const selectedCar = formData.step2?.selectedCar || (formData as any).car;
-  
-  const days = formData.step1?.departureDate && formData.step1?.returnDate
-    ? Math.ceil((new Date(formData.step1.returnDate).getTime() - new Date(formData.step1.departureDate).getTime()) / (1000 * 60 * 60 * 24))
-    : 0;
+  // Une location rendue le jour même compte pour 1 jour (l'ancien calcul donnait 0 ⇒ prix nul).
+  const days = rentalDays(formData.step1?.departureDate, formData.step1?.returnDate);
 
-  // Seuil (jours) à partir duquel la livraison aéroport est à la charge du
-  // propriétaire (gratuite pour le client).
+  // Seuil (jours) à partir duquel la livraison est à la charge du propriétaire.
   const deliveryThresholdDays = DELIVERY_OWNER_THRESHOLD_DAYS;
-  // L'option « Livraison Alger » est proposée pour TOUTE durée : seul le payeur
-  // change (< seuil : le client ; >= seuil : le propriétaire du véhicule). Le
-  // montant reste dans tous les cas acquis à CAR SALAM, on ne le remet donc
-  // jamais à 0 — il est simplement exclu du total facturé au client.
   const deliveryPayer = getDeliveryFeePayer(days, deliveryThresholdDays);
   const isOwnerPayingDelivery = days > 0 && deliveryPayer === 'owner';
 
   // ── Taux de change déduit du véhicule ───────────────────────────────────────
-  // Une agence qui annonce « 5 000 DA ou 35 € la journée » a implicitement convenu
-  // d'un taux. On l'applique tant que l'utilisateur n'a pas saisi le sien, sinon le
-  // total en euros contredirait les tarifs affichés sur la fiche du véhicule.
   const suggestedRate = impliedEurRate(selectedCar);
   useEffect(() => {
     if (rateTouched || suggestedRate === null) return;
     setEuroRate(suggestedRate);
   }, [suggestedRate, rateTouched]);
 
-  // ── Tarifs unitaires du véhicule dans la devise de règlement ────────────────
-  // En EUR : tarifs euros du véhicule s'ils existent, sinon conversion au taux courant.
+  // ── Tarifs unitaires dans la devise de règlement ────────────────────────────
   const rate = safeRate(euroRate);
   const dzdUnit = carUnitPrices(selectedCar, 'DZD', rate);
   const eurUnit = carUnitPrices(selectedCar, 'EUR', rate);
@@ -3160,10 +2864,8 @@ export const Step6FinalPricing: React.FC<{
   /** Formate un montant stocké en DZD, converti vers la devise de règlement. */
   const fmtDzd = (dzd: number) => fmt(fromDzd(dzd, paymentCurrency, rate));
 
-  // Prix de base : décomposition mois → semaines → jours, avec remontée au
-  // forfait supérieur dès qu'un reliquat coûterait plus cher (cf. rentalPricing).
-  // L'ancien calcul n'utilisait le tarif mensuel que pour EXACTEMENT 30 jours :
-  // une location d'un mois et un jour était facturée 4 semaines + 3 jours.
+  // Prix de base : mois → semaines → jours, avec remontée au forfait supérieur
+  // dès qu'un reliquat coûterait plus cher (cf. rentalPricing).
   const priceBreakdown = computeRentalBasePrice(days, unit);
   const months = priceBreakdown.months;
   const weeks = priceBreakdown.weeks;
@@ -3173,16 +2875,15 @@ export const Step6FinalPricing: React.FC<{
   const remainingPrice = priceBreakdown.daysPrice;
   const calculatedBasePrice = roundIn(priceBreakdown.total, paymentCurrency);
 
-  // Décomposition BRUTE de la durée (semaines pleines + jours), indépendante de
-  // la façon dont elle est facturée : c'est elle qu'affiche et qu'édite le bloc
-  // « Semaines / Jours » — un mois facturé au forfait reste 4 semaines + 2 jours.
+  // Décomposition BRUTE de la durée (semaines + jours), éditable plus bas.
   const durationWeeks = Math.floor(days / 7);
   const durationRemainingDays = days % 7;
 
-  // Les extras sont saisis en dinars : on les convertit vers la devise de règlement.
+  // Les extras sont saisis en dinars : convertis vers la devise de règlement.
   const regularServices = (formData.step5?.additionalServices || []).filter(sv => !isAgencyDeliveryService(sv));
-  const servicesTotalDzd = regularServices.reduce((sum, s) => sum + s.price, 0);
-  // Livraison d'agence, saisie en dinars.
+  const priceServices = regularServices.filter(sv => !isDriverLine(sv));
+  const driverLine: any = regularServices.find(isDriverLine);
+  const servicesTotalDzd = regularServices.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
   const agencyDeliveryDzd = deliverySelectionTotal(agencyDelivery);
   const agencyDeliveryAmount = fromDzd(agencyDeliveryDzd, paymentCurrency, rate);
   const servicesTotal = fromDzd(servicesTotalDzd, paymentCurrency, rate);
@@ -3194,17 +2895,12 @@ export const Step6FinalPricing: React.FC<{
 
   const subtotal = calculatedBasePrice + servicesTotal + protectionAssuranceCost;
   const tvaAmount = roundIn(tvaEnabled ? (subtotal * tvaRate) / 100 : 0, paymentCurrency);
-  // Les frais de livraison ne sont facturés au client qu'en dessous du seuil de
-  // 10 jours ; au-delà ils sont à la charge du propriétaire du véhicule.
   const deliveryFeeAmountDzd = deliveryFee;
   const deliveryFeeAmount = fromDzd(deliveryFeeAmountDzd, paymentCurrency, rate);
-  // RÈGLE CAR SALAM : les frais de livraison / restitution (Alger comme
-  // inter-wilayas) ne sont facturés au client que pour une location de moins de
-  // 10 jours ; au-delà ils sont pris en charge par le propriétaire. Dans les
-  // deux cas, ils reviennent à 100 % à l'agence.
+  // Livraison / restitution facturées au client sous le seuil uniquement ; au-delà,
+  // prises en charge par le propriétaire. Dans les deux cas, acquises à l'agence.
   const clientDeliveryFee = isOwnerPayingDelivery ? 0 : deliveryFeeAmount;
   const clientAgencyDeliveryAmount = isOwnerPayingDelivery ? 0 : agencyDeliveryAmount;
-  /** Total des frais de livraison + restitution de la location (devise de règlement). */
   const deliveryFeesTotalAmount = deliveryFeeAmount + agencyDeliveryAmount;
 
   /** Total calculé, dans la devise de règlement. */
@@ -3212,19 +2908,16 @@ export const Step6FinalPricing: React.FC<{
     0,
     roundIn(subtotal + tvaAmount + clientDeliveryFee + clientAgencyDeliveryAmount, paymentCurrency),
   );
-  /** `''` ⇒ l'agence n'a pas forcé le total : il suit le calcul. */
   const isManualTotal = manualTotal !== '';
   /** Total retenu, dans la devise de règlement. */
   const totalPrice = isManualTotal ? Math.max(0, Number(manualTotal)) : computedPrice;
   /** Le DZD reste la devise de référence en base. */
   const totalPriceDzd = toDzd(totalPrice, paymentCurrency, rate);
 
-  const deposit = editedDeposit !== '' ? Number(editedDeposit) : (selectedCar?.deposit || 0);
+  const deposit = editedDeposit !== '' ? Number(editedDeposit) : (Number(selectedCar?.deposit) || 0);
 
   // ── Acompte / reste à payer, dans la devise de règlement ────────────────────
-  // Par défaut le client règle la totalité : l'acompte suit le total tant que
-  // l'agence n'a pas saisi de montant.
-  const advancePayment = advanceInput === '' ? totalPrice : Math.max(0, Number(advanceInput));
+  const advancePayment = advanceInput === '' ? totalPrice : Math.min(totalPrice, Math.max(0, Number(advanceInput)));
   const remainingPayment = Math.max(0, roundIn(totalPrice - advancePayment, paymentCurrency));
   const advancePaymentDzd = toDzd(advancePayment, paymentCurrency, rate);
   const remainingPaymentDzd = Math.max(0, totalPriceDzd - advancePaymentDzd);
@@ -3238,1169 +2931,748 @@ export const Step6FinalPricing: React.FC<{
   /** Bascule de devise : les montants déjà saisis sont convertis, pas réinterprétés. */
   const switchPaymentCurrency = (next: Currency) => {
     if (next === paymentCurrency) return;
-    const convert = (v: number) => roundIn(
-      next === 'EUR' ? Number(v) / rate : Number(v) * rate,
-      next,
-    );
+    const convert = (v: number) => roundIn(next === 'EUR' ? Number(v) / rate : Number(v) * rate, next);
     if (manualTotal !== '') setManualTotal(convert(Number(manualTotal)));
     if (advanceInput !== '') setAdvanceInput(convert(Number(advanceInput)));
     setPaymentCurrency(next);
   };
 
-  // Console logging for debugging
-  React.useEffect(() => {
-  }, [days, weeks, remainingDays, calculatedBasePrice, servicesTotal, tvaAmount, computedPrice, totalPrice, deposit, editedDeposit, tvaEnabled, tvaRate, isManualTotal, manualTotal]);
+  const cautionDzd = cautionCurrency === 'EUR' && euroAmount !== '' && euroRate
+    ? Math.round(Number(euroAmount) * Number(euroRate))
+    : (editedDeposit !== '' ? Number(editedDeposit) : deposit);
 
-  // Update formData with values (manual override takes precedence)
-  React.useEffect(() => {
+  // Valeurs remontées vers l'assistant (le DZD est la référence en base).
+  useEffect(() => {
     setFormData(prev => ({
       ...prev,
-      step1: {
-        ...prev.step1,
-        departureDate: formData.step1?.departureDate || prev.step1?.departureDate,
-        returnDate: formData.step1?.returnDate || prev.step1?.returnDate
-      },
       step6: {
         ...prev.step6,
-        // Le DZD reste la devise de référence stockée en base.
         totalPrice: totalPriceDzd,
-        isManualTotal: isManualTotal,
-        manualTotal: manualTotal,
+        isManualTotal,
+        manualTotal,
         tvaApplied: tvaEnabled,
+        tvaRate,
         tvaAmount: toDzd(tvaAmount, paymentCurrency, rate),
         deliveryFee: deliveryFeeAmountDzd,
         agencyDelivery: agencyDelivery ?? undefined,
-        // Supplément longue durée retiré de la facturation client (géré côté
-        // propriétaire dans « Bénéfices par véhicule »).
+        // Supplément longue durée retiré de la facturation client.
         longDurationFee: 0,
         additionalFees: prev.step6?.additionalFees ?? prev.additionalFees,
         advancePayment: advancePaymentDzd,
+        advanceIsAuto: advanceInput === '',
         remainingPayment: remainingPaymentDzd,
-        paymentNotes: paymentNotes,
-        cautionEnabled: cautionEnabled,
-        // Devise de règlement de la location + montants dans cette devise
-        paymentCurrency: paymentCurrency,
+        paymentNotes,
+        cautionEnabled,
+        paymentCurrency,
         totalPriceEur: paymentCurrency === 'EUR' ? totalPrice : undefined,
         advancePaymentEur: paymentCurrency === 'EUR' ? advancePayment : undefined,
         remainingPaymentEur: paymentCurrency === 'EUR' ? remainingPayment : undefined,
-        // Multi-currency caution fields
-        cautionCurrency: cautionCurrency,
-        euroAmount: euroAmount,
+        cautionCurrency,
+        euroAmount,
         // Un champ vidé pendant la saisie ne doit pas écraser le taux enregistré.
         euroRate: euroRate === '' ? undefined : euroRate,
-        // Assurance fields
-        assuranceEnabled: assuranceEnabled,
-        assurancePercentage: assurancePercentage,
-        assuranceAmount: assuranceAmount,
-        finalTotal: finalTotal,
-        // Caution amount in DZD for database
-        caution_amount_dzd: cautionCurrency === 'EUR' && euroAmount && euroRate
-          ? Math.round(Number(euroAmount) * Number(euroRate))
-          : (editedDeposit !== '' ? Number(editedDeposit) : deposit),
+        assuranceEnabled,
+        assurancePercentage,
+        assuranceAmount,
+        finalTotal,
+        caution_amount_dzd: cautionDzd,
+        cautionCarId: selectedCar?.id,
       },
-      deposit: deposit,
-      totalPrice: totalPriceDzd
+      deposit,
+      totalPrice: totalPriceDzd,
     }));
-  }, [totalPriceDzd, isManualTotal, manualTotal, tvaEnabled, tvaAmount, deliveryFeeAmountDzd, agencyDelivery, cautionEnabled, cautionCurrency, euroAmount, euroRate, assuranceEnabled, assurancePercentage, assuranceAmount, finalTotal, deposit, editedDeposit, paymentCurrency, advancePaymentDzd, remainingPaymentDzd, paymentNotes]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalPriceDzd, isManualTotal, manualTotal, tvaEnabled, tvaRate, tvaAmount, deliveryFeeAmountDzd, agencyDelivery,
+    cautionEnabled, cautionCurrency, euroAmount, euroRate, assuranceEnabled, assurancePercentage, assuranceAmount,
+    finalTotal, deposit, cautionDzd, paymentCurrency, advancePaymentDzd, remainingPaymentDzd, advanceInput, paymentNotes, selectedCar?.id]);
+
+  // ── Disponibilité sur la période (la durée est modifiable ici) ──────────────
+  const s1: any = formData.step1 || {};
+  const isNewReservation = !inspectionMode && !(formData as any).id;
+  const [periodConflict, setPeriodConflict] = useState(false);
+  useEffect(() => {
+    if (!isNewReservation || !selectedCar?.id || !s1.departureDate || !s1.returnDate) {
+      setPeriodConflict(false);
+      return;
+    }
+    let cancelled = false;
+    DatabaseService.getAvailableCars(s1.departureDate, s1.returnDate)
+      .then(cars => { if (!cancelled) setPeriodConflict(!(cars || []).some((c: Car) => c.id === selectedCar.id)); })
+      .catch(() => { if (!cancelled) setPeriodConflict(false); });
+    return () => { cancelled = true; };
+  }, [isNewReservation, selectedCar?.id, s1.departureDate, s1.returnDate]);
+
+  /** Change la durée : la date de retour est recalculée depuis le départ. */
+  const setDuration = (weeksValue: number, daysValue: number) => {
+    const total = Math.max(0, weeksValue) * 7 + Math.min(6, Math.max(0, daysValue));
+    if (total <= 0 || !s1.departureDate) return;
+    setFormData(prev => ({
+      ...prev,
+      step1: { ...prev.step1, returnDate: addDaysISO(prev.step1.departureDate, total) },
+    }));
+  };
+
+  // ── Libellés du récapitulatif ───────────────────────────────────────────────
+  const client = formData.step4?.selectedClient || (formData as any).client;
+  const acceptedWebOrder = !!(inspectionMode && initialData && (initialData as any).status === 'accepted');
+  const depAgency = agencyById(agencies, acceptedWebOrder ? (initialData as any).departure_agency_id : s1.departureAgencyId);
+  const retAgency = agencyById(
+    agencies,
+    acceptedWebOrder ? (initialData as any).return_agency_id : (s1.returnAgencyId || s1.departureAgencyId),
+  );
+  const unknown = T('Non spécifié', 'غير محدد');
+  const depLabel = depAgency?.name || s1.departureLocation || unknown;
+  const retLabel = retAgency?.name || s1.returnLocation || s1.departureLocation || unknown;
+  const billing = [
+    months > 0 ? `${months} ${T('mois', 'شهر')}` : null,
+    weeks > 0 ? `${weeks} ${T(weeks > 1 ? 'semaines' : 'semaine', 'أسبوع')}` : null,
+    remainingDays > 0 ? `${remainingDays} ${T(remainingDays > 1 ? 'jours' : 'jour', 'يوم')}` : null,
+  ].filter(Boolean).join(' + ') || '—';
+  const payerNote = isOwnerPayingDelivery
+    ? T(
+      `Location de ${days} jours (${deliveryThresholdDays} jours ou plus) : frais pris en charge par le propriétaire, non facturés au client et conservés par ${agencyLabel('fr')}.`,
+      `كراء ${days} يوم (${deliveryThresholdDays} أيام أو أكثر): الرسوم على عاتق المالك، لا تُفوتر على العميل وتبقى من حق ${agencyLabel('ar')}.`,
+    )
+    : T(
+      `Location de moins de ${deliveryThresholdDays} jours : frais facturés au client et conservés par ${agencyLabel('fr')}.`,
+      `كراء أقل من ${deliveryThresholdDays} أيام: الرسوم تُفوتر على العميل وتبقى من حق ${agencyLabel('ar')}.`,
+    );
+  const showAgencyDelivery = !!agencyDelivery && (
+    agencyDelivery.aller.amount > 0 || agencyDelivery.retour.amount > 0 || agencyDelivery.aller.enabled || agencyDelivery.retour.enabled
+  );
+  const paidPct = totalPrice > 0 ? Math.min(100, (advancePayment / totalPrice) * 100) : 0;
+  const currencyOptions = [
+    { value: 'DZD' as Currency, label: 'DZD · DA' },
+    { value: 'EUR' as Currency, label: 'EUR · €' },
+  ];
+  const optionsTotal = servicesTotal + protectionAssuranceCost;
+  const adjustment = roundIn(totalPrice - computedPrice, paymentCurrency);
+
+  const handleRateInput = (raw: string) => {
+    setRateTouched(true);
+    const v = raw.trim();
+    if (v === '') { setEuroRate(''); return; }
+    const n = parseFloat(v);
+    if (!isNaN(n) && n > 0) setEuroRate(n);
+  };
 
   return (
-    <div className="space-y-8">
-      {/* ── En-tête : titre + devise de règlement + total ─────────────────── */}
-      <div className="rounded-2xl bg-gradient-to-r from-slate-900 to-slate-800 text-white p-6 shadow-xl">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div>
-            <h3 className="text-2xl font-black">
-              💰 {lang === 'fr' ? 'Récapitulatif de la Réservation' : 'ملخص الحجز'}
-            </h3>
-            <p className="text-slate-300 text-sm mt-1">
-              {lang === 'fr'
-                ? `${days} jour(s) · ${selectedCar ? `${selectedCar.brand} ${selectedCar.model}` : 'Aucun véhicule'}`
-                : `${days} يوم · ${selectedCar ? `${selectedCar.brand} ${selectedCar.model}` : 'لا توجد مركبة'}`}
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
-            {/* Sélecteur de devise */}
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-2">
-                {lang === 'fr' ? 'Le client paie en' : 'يدفع العميل بـ'}
-              </p>
-              <div className="inline-flex rounded-xl bg-slate-700/60 p-1">
-                {(['DZD', 'EUR'] as Currency[]).map(cur => (
-                  <button
-                    key={cur}
-                    type="button"
-                    onClick={() => switchPaymentCurrency(cur)}
-                    className={`px-4 py-2 rounded-lg text-sm font-black transition-all ${
-                      paymentCurrency === cur
-                        ? 'bg-white text-slate-900 shadow'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {cur === 'DZD' ? 'DZD (DA)' : 'EUR (€)'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Total courant */}
-            <div className="sm:border-s sm:border-slate-700 sm:ps-4">
-              <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-1">
-                {lang === 'fr' ? 'Total location' : 'إجمالي التأجير'}
-              </p>
-              <p className="text-3xl font-black text-emerald-400 leading-none">{fmt(totalPrice)}</p>
-              {paymentCurrency === 'EUR' && (
-                <p className="text-[11px] text-slate-400 mt-1">
-                  ≈ {formatMoney(totalPriceDzd, 'DZD')} · {rate} DA/€
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Taux de change, visible seulement quand il sert */}
-        {paymentCurrency === 'EUR' && (
-          <div className="mt-5 pt-4 border-t border-slate-700 flex flex-wrap items-center gap-3">
-            <label className="text-sm font-bold text-slate-300">
-              {lang === 'fr' ? 'Taux de change' : 'سعر الصرف'}
-            </label>
-            <input
-              type="number"
-              inputMode="decimal"
-              min="1"
-              step="0.01"
-              value={euroRate === '' ? '' : euroRate}
-              onChange={(e) => {
-                setRateTouched(true);
-                const v = e.target.value.trim();
-                if (v === '') { setEuroRate(''); return; }
-                const n = parseFloat(v);
-                if (!isNaN(n) && n > 0) setEuroRate(n);
-              }}
-              className="w-28 p-2 rounded-lg bg-slate-700 border border-slate-600 text-white text-right font-bold focus:ring-2 focus:ring-emerald-400 focus:border-transparent"
-              placeholder={String(DEFAULT_EUR_RATE)}
-            />
-            <span className="text-sm font-bold text-slate-300">DA / €</span>
-
-            {/* Taux déduit des tarifs du véhicule : appliqué d'office, réarmable après édition. */}
-            {suggestedRate !== null && (
-              rateTouched && euroRate !== suggestedRate ? (
-                <button
-                  type="button"
-                  onClick={() => { setRateTouched(false); setEuroRate(suggestedRate); }}
-                  className="px-3 py-2 rounded-lg bg-slate-700 border border-slate-600 text-emerald-300 text-xs font-bold hover:bg-slate-600 transition-colors"
-                >
-                  ↺ {lang === 'fr' ? `Taux du véhicule (${suggestedRate})` : `سعر المركبة (${suggestedRate})`}
-                </button>
-              ) : (
-                <span className="px-2 py-1 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-bold">
-                  {lang === 'fr' ? 'Déduit des tarifs du véhicule' : 'مستنتج من أسعار المركبة'}
-                </span>
-              )
-            )}
-
-            <span className="text-xs text-slate-400 ms-auto">
-              {lang === 'fr'
-                ? "Sert aussi à convertir services, livraison et TVA saisis en dinars."
-                : 'يُستخدم أيضًا لتحويل الخدمات والتوصيل والضريبة المُدخلة بالدينار.'}
-            </span>
-          </div>
+    <div className="space-y-5">
+      <StepHeader
+        icon={Calculator}
+        title={T('Tarif et paiement', 'السعر والدفع')}
+        subtitle={T(
+          'Vérifiez le prix, ajustez-le si besoin et indiquez ce que le client règle aujourd’hui.',
+          'تحقق من السعر وعدّله عند الحاجة وحدد ما يدفعه العميل اليوم.',
         )}
-      </div>
+      />
 
-      {/* CLIENT INFORMATION SECTION */}
-      {!hideClientInfo && formData.step4?.selectedClient && (
-        <div className="bg-gradient-to-r from-orange-50 to-amber-50 rounded-2xl p-6 border-2 border-orange-200">
-          <h4 className="text-lg font-black text-orange-900 mb-4">👤 {lang === 'fr' ? 'Informations Client' : 'معلومات العميل'}</h4>
-          <div className="flex flex-col md:flex-row items-start gap-6">
-            {/* Client Image */}
-            <div className="flex-shrink-0 w-32 h-32 rounded-full overflow-hidden border-4 border-orange-300 shadow-lg bg-orange-100 flex items-center justify-center">
-              {formData.step4.selectedClient.profilePhoto ? (
-                <img
-                  src={formData.step4.selectedClient.profilePhoto}
-                  alt={`${formData.step4.selectedClient.firstName} ${formData.step4.selectedClient.lastName}`}
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <span className="text-5xl">👤</span>
+      {!selectedCar && (
+        <Notice tone="warning" icon={AlertTriangle}>
+          <span className="font-bold">{T('Aucun véhicule sélectionné', 'لم يتم اختيار مركبة')}</span>
+          <span className="block mt-0.5">
+            {T("Revenez à l'étape 2 : sans véhicule, les tarifs et le total restent à zéro.", 'ارجع إلى الخطوة 2: بدون مركبة، تبقى الأسعار والمجموع صفرًا.')}
+          </span>
+        </Notice>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5 items-start">
+        {/* ── Colonne principale ─────────────────────────────────────────── */}
+        <div className="space-y-5 min-w-0">
+          <Section title={T('Récapitulatif', 'الملخص')} icon={ClipboardList}>
+            <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+              {!hideClientInfo && client && (
+                <div className="ds-well p-3 flex items-center gap-3 min-w-0">
+                  {client.profilePhoto ? (
+                    <img src={client.profilePhoto} alt="" referrerPolicy="no-referrer" className="h-12 w-12 shrink-0 rounded-full object-cover" />
+                  ) : (
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-saas-primary-via/15 font-display text-[15px] font-bold text-saas-primary-via">
+                      {`${(client.firstName || '?')[0] || ''}${(client.lastName || '')[0] || ''}`.toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Client', 'العميل')}</p>
+                    <p className="truncate text-[14px] font-bold text-saas-text-main">{client.firstName} {client.lastName}</p>
+                    <p className="truncate text-[12px] text-saas-text-muted" dir="auto">
+                      {[client.phone, client.email].filter(Boolean).join(' · ') || '—'}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {selectedCar && (
+                <div className="ds-well p-3 flex items-center gap-3 min-w-0">
+                  <CarPicture src={selectedCar.images?.[0]} alt={`${selectedCar.brand} ${selectedCar.model}`} className="h-12 w-16 shrink-0 rounded-lg" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Véhicule', 'المركبة')}</p>
+                    <p className="truncate text-[14px] font-bold text-saas-text-main">{selectedCar.brand} {selectedCar.model}</p>
+                    <p className="truncate text-[12px] text-saas-text-muted" dir="auto">
+                      {[selectedCar.registration, selectedCar.color, selectedCar.energy, selectedCar.transmission].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                </div>
+              )}
+              <div className="ds-well p-3 flex items-start gap-3 min-w-0">
+                <OptionIcon icon={KeyRound} />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Départ', 'المغادرة')}</p>
+                  <p className="truncate text-[13px] font-bold text-saas-text-main">{depLabel}</p>
+                  <p className="text-[12px] text-saas-text-muted">{fmtDay(s1.departureDate)}{s1.departureTime ? ` · ${fmtHour(s1.departureTime)}` : ''}</p>
+                </div>
+              </div>
+              <div className="ds-well p-3 flex items-start gap-3 min-w-0">
+                <OptionIcon icon={Flag} />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Retour', 'العودة')}</p>
+                  <p className="truncate text-[13px] font-bold text-saas-text-main">{retLabel}</p>
+                  <p className="text-[12px] text-saas-text-muted">{fmtDay(s1.returnDate)}{s1.returnTime ? ` · ${fmtHour(s1.returnTime)}` : ''}</p>
+                </div>
+              </div>
+              {driverLine && (
+                <div className="ds-well p-3 flex items-center gap-3 min-w-0 md:col-span-2">
+                  <OptionIcon icon={User} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Chauffeur', 'السائق')}</p>
+                    <p className="truncate text-[13px] font-bold text-saas-text-main">{driverLine.name || driverLine.service_name}</p>
+                  </div>
+                  {Number(driverLine.driver_caution) > 0 && (
+                    <Badge tone="info" icon={Lock}>{formatMoney(Number(driverLine.driver_caution), 'DZD')}</Badge>
+                  )}
+                </div>
               )}
             </div>
-            {/* Client Details */}
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <p className="text-sm font-bold text-orange-700 mb-1">{lang === 'fr' ? 'Nom Complet' : 'الاسم الكامل'}</p>
-                <p className="text-lg font-bold text-orange-900">{formData.step4.selectedClient.firstName} {formData.step4.selectedClient.lastName}</p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-orange-700 mb-1">{lang === 'fr' ? 'Téléphone' : 'الهاتف'}</p>
-                <p className="text-lg font-bold text-orange-900">{formData.step4.selectedClient.phone}</p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-orange-700 mb-1">{lang === 'fr' ? 'Email' : 'البريد الإلكتروني'}</p>
-                <p className="text-lg text-orange-900">{formData.step4.selectedClient.email || '-'}</p>
-              </div>
-              <div className="md:col-span-2">
-                <p className="text-sm font-bold text-orange-700 mb-1">{lang === 'fr' ? 'Adresse' : 'العنوان'}</p>
-                <p className="text-lg text-orange-900">{formData.step4.selectedClient.completeAddress || formData.step4.selectedClient.wilaya || '-'}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+          </Section>
 
-      {/* CAR INFORMATION SECTION — `selectedCar` couvre aussi le mode inspection,
-          où le véhicule vient de la réservation et non de l'étape 2. */}
-      {selectedCar ? (
-        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl p-6 border-2 border-blue-200">
-          <h4 className="text-lg font-black text-blue-900 mb-4">🚗 {lang === 'fr' ? 'Informations du Véhicule' : 'معلومات المركبة'}</h4>
-          <div className="flex flex-col md:flex-row items-start gap-6">
-            {/* Car Image */}
-            <div className="flex-shrink-0">
-              <img
-                src={selectedCar.images?.[0] || 'https://picsum.photos/seed/car/400/300'}
-                alt={`${selectedCar.brand} ${selectedCar.model}`}
-                className="w-40 h-32 rounded-lg object-cover border-3 border-blue-300 shadow-lg"
-                referrerPolicy="no-referrer"
-              />
-            </div>
-            {/* Car Details */}
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <p className="text-sm font-bold text-blue-700 mb-1">{lang === 'fr' ? 'Modèle' : 'الموديل'}</p>
-                <p className="text-lg font-bold text-blue-900">{selectedCar.brand} {selectedCar.model}</p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-blue-700 mb-1">{lang === 'fr' ? 'Immatriculation' : 'رقم التسجيل'}</p>
-                <p className="text-lg font-bold text-blue-900">{selectedCar.registration}</p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-blue-700 mb-1">{lang === 'fr' ? 'Couleur' : 'اللون'}</p>
-                <p className="text-lg text-blue-900">{selectedCar.color}</p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-blue-700 mb-1">{lang === 'fr' ? 'Carburant' : 'الوقود'}</p>
-                <p className="text-lg text-blue-900">⛽ {selectedCar.energy || '-'}</p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-blue-700 mb-1">{lang === 'fr' ? 'Caution' : 'الضمان'}</p>
-                <p className="text-lg font-bold text-blue-900">
-                  {formatMoney(dzdUnit.deposit, 'DZD')}
-                  <span className="ms-2 text-sm font-bold text-amber-700">
-                    {selectedCar.depositEur === undefined && '≈ '}
-                    {formatMoney(eurUnit.deposit, 'EUR')}
-                  </span>
-                </p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-blue-700 mb-1">{lang === 'fr' ? 'Transmission' : 'ناقل الحركة'}</p>
-                <p className="text-lg text-blue-900">{selectedCar.transmission || '-'}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Tarifs de la fiche véhicule — DZD et EUR. La devise de règlement est mise en avant. */}
-          <div className="mt-6 pt-6 border-t border-blue-200">
-            <p className="text-xs font-bold uppercase tracking-widest text-blue-500 mb-3">
-              {lang === 'fr' ? 'Tarifs de la fiche véhicule' : 'أسعار بطاقة المركبة'}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {([
-                { label: { fr: 'Prix/Jour', ar: 'السعر/يوم' }, dzd: dzdUnit.day, eur: eurUnit.day, explicit: selectedCar.priceDayEur !== undefined },
-                { label: { fr: 'Prix/Semaine', ar: 'السعر/أسبوع' }, dzd: dzdUnit.week, eur: eurUnit.week, explicit: selectedCar.priceWeekEur !== undefined },
-                { label: { fr: 'Prix/Mois', ar: 'السعر/شهر' }, dzd: dzdUnit.month, eur: eurUnit.month, explicit: selectedCar.priceMonthEur !== undefined },
-              ]).map((row, i) => (
-                <div
-                  key={i}
-                  className="text-center rounded-xl bg-white/70 border border-blue-200 p-3"
-                >
-                  <p className="text-sm text-blue-600 font-bold">{row.label[lang]}</p>
-                  <p className={`text-2xl font-black ${paymentCurrency === 'DZD' ? 'text-blue-900' : 'text-blue-400'}`}>
-                    {formatMoney(row.dzd, 'DZD')}
-                  </p>
-                  <p
-                    className={`text-base font-black mt-0.5 ${paymentCurrency === 'EUR' ? 'text-amber-700' : 'text-amber-500/70'}`}
-                    title={row.explicit
-                      ? (lang === 'fr' ? 'Tarif en euros défini pour ce véhicule' : 'سعر باليورو محدد لهذه المركبة')
-                      : (lang === 'fr' ? `Converti au taux de ${rate} DA/€` : `محول بسعر ${rate} د.ج/€`)}
-                  >
-                    {!row.explicit && '≈ '}{formatMoney(row.eur, 'EUR')}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <p className="text-xs text-blue-600 mt-3">
-              {lang === 'fr'
-                ? '≈ signale un tarif converti au taux courant ; les autres sont ceux saisis sur la fiche du véhicule.'
-                : '≈ يشير إلى سعر محوَّل بالسعر الحالي؛ الباقي مأخوذ من بطاقة المركبة.'}
-            </p>
-          </div>
-        </div>
-      ) : (
-        // Sans véhicule, tous les montants de cette étape valent zéro : on le dit
-        // plutôt que d'afficher un récapitulatif vide et trompeur.
-        <div className="rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-6 text-center">
-          <span className="text-4xl block mb-2">🚗</span>
-          <p className="font-black text-amber-900">
-            {lang === 'fr' ? 'Aucun véhicule sélectionné' : 'لم يتم اختيار مركبة'}
-          </p>
-          <p className="text-sm font-bold text-amber-700 mt-1">
-            {lang === 'fr'
-              ? "Revenez à l'étape 2 : sans véhicule, les tarifs et le total restent à zéro."
-              : 'ارجع إلى الخطوة 2: بدون مركبة، تبقى الأسعار والمجموع صفرًا.'}
-          </p>
-        </div>
-      )}
-
-      {/* RESERVATION DETAILS SECTION */}
-      <div className="bg-slate-50 rounded-2xl p-6 border-2 border-slate-200">
-        <h4 className="text-lg font-black text-slate-900 mb-4">📋 {lang === 'fr' ? 'Détails de la Réservation' : 'تفاصيل الحجز'}</h4>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white rounded-lg p-4 border border-slate-200">
-            <p className="text-sm font-bold text-slate-700 mb-1">📅 {lang === 'fr' ? 'Date de Départ' : 'تاريخ المغادرة'}</p>
-            <p className="text-lg font-bold text-slate-900">{formData.step1?.departureDate}</p>
-          </div>
-          <div className="bg-white rounded-lg p-4 border border-slate-200">
-            <p className="text-sm font-bold text-slate-700 mb-1">📅 {lang === 'fr' ? 'Date de Retour' : 'تاريخ العودة'}</p>
-            <p className="text-lg font-bold text-slate-900">{formData.step1?.returnDate}</p>
-          </div>
-          <div className="bg-white rounded-lg p-4 border border-slate-200">
-            <p className="text-sm font-bold text-slate-700 mb-1">⏱️ {lang === 'fr' ? 'Durée' : 'المدة'}</p>
-            <p className="text-lg font-bold text-slate-900">{days} {lang === 'fr' ? 'jours' : 'أيام'}</p>
-          </div>
-          <div className="bg-white rounded-lg p-4 border border-slate-200">
-            <p className="text-sm font-bold text-slate-700 mb-2">📊 {lang === 'fr' ? 'Semaines/Jours (Éditable)' : 'أسابيع/أيام (قابل للتعديل)'}</p>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-xs font-bold text-slate-600 mb-1 block">{lang === 'fr' ? 'Semaines' : 'أسابيع'}</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={durationWeeks}
-                  onChange={(e) => {
-                    const newWeeks = Number(e.target.value) || 0;
-                    const newRemainingDays = durationRemainingDays;
-                    const totalNewDays = (newWeeks * 7) + newRemainingDays;
-                    if (totalNewDays > 0 && formData.step1?.departureDate) {
-                      const departure = new Date(formData.step1.departureDate);
-                      const newReturn = new Date(departure);
-                      newReturn.setDate(newReturn.getDate() + totalNewDays);
-                      const returnDateStr = newReturn.toISOString().split('T')[0];
-                      setFormData(prev => ({
-                        ...prev,
-                        step1: { ...prev.step1!, returnDate: returnDateStr }
-                      }));
-                    }
-                  }}
-                  className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-center font-bold"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-slate-600 mb-1 block">{lang === 'fr' ? 'Jours' : 'أيام'}</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="6"
-                  value={durationRemainingDays}
-                  onChange={(e) => {
-                    const newRemainingDays = Math.min(Number(e.target.value) || 0, 6);
-                    const totalNewDays = (durationWeeks * 7) + newRemainingDays;
-                    if (totalNewDays > 0 && formData.step1?.departureDate) {
-                      const departure = new Date(formData.step1.departureDate);
-                      const newReturn = new Date(departure);
-                      newReturn.setDate(newReturn.getDate() + totalNewDays);
-                      const returnDateStr = newReturn.toISOString().split('T')[0];
-                      setFormData(prev => ({
-                        ...prev,
-                        step1: { ...prev.step1!, returnDate: returnDateStr }
-                      }));
-                    }
-                  }}
-                  className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-center font-bold"
-                />
-              </div>
-            </div>
-          </div>
-          <div className="bg-white rounded-lg p-4 border border-slate-200">
-            <p className="text-sm font-bold text-slate-700 mb-1">📍 {lang === 'fr' ? 'Lieu de Départ' : 'مكان المغادرة'}</p>
-            <p className="text-lg font-bold text-slate-900">{
-              (() => {
-                const agencyId = (inspectionMode && initialData && (initialData as any).status === 'accepted')
-                  ? (initialData as any).departure_agency_id
-                  : formData.step1?.departureAgencyId;
-
-                if (agencyId) {
-                  const agency = (agencies || []).find(a => a.id === agencyId);
-                  return agency ? `${agency.name}${agency.address ? ' - ' + agency.address : ''}` : 'Agence non trouvée';
-                }
-                return formData.step1?.departureLocation || 'Non spécifié';
-              })()
-            }</p>
-          </div>
-          <div className="bg-white rounded-lg p-4 border border-slate-200">
-            <p className="text-sm font-bold text-slate-700 mb-1">📍 {lang === 'fr' ? 'Lieu de Retour' : 'مكان العودة'}</p>
-            <p className="text-lg font-bold text-slate-900">{
-              (() => {
-                if (inspectionMode && initialData && (initialData as any).status === 'accepted') {
-                  const agency = (agencies || []).find(a => a.id === (initialData as any).return_agency_id);
-                  return agency ? `${agency.name}${agency.address ? ' - ' + agency.address : ''}` : 'Non spécifié';
-                }
-                // À défaut d'agence de retour distincte, c'est celle du départ.
-                const agencyId = formData.step1?.returnAgencyId || formData.step1?.departureAgencyId;
-                const agency = (agencies || []).find(a => a.id === agencyId);
-                if (agency) return `${agency.name}${agency.address ? ' - ' + agency.address : ''}`;
-                return formData.step1?.returnLocation || formData.step1?.departureLocation || 'Non spécifié';
-              })()
-            }</p>
-          </div>
-          {formData.step3?.selectedDriver && (
-            <div className="bg-white rounded-lg p-4 border border-slate-200">
-              <p className="text-sm font-bold text-slate-700 mb-1">🧑‍✈️ {lang === 'fr' ? 'Chauffeur' : 'السائق'}</p>
-              <p className="text-lg font-bold text-slate-900">{formData.step3.selectedDriver.fullName}</p>
-            </div>
-          )}
-        </div>
-      </div>
-
-          {/* Pricing Breakdown */}
-          <div className="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-            <h4 className="text-lg font-black text-slate-900 mb-6">
-              💰 {lang === 'fr' ? 'Décomposition du Prix' : 'تفصيل السعر'}
-            </h4>
-
-            <div className="space-y-4">
-              {/* Base Price Breakdown */}
-              <div className="bg-slate-50 rounded-lg p-4">
-                <h5 className="font-bold text-slate-900 mb-3">{lang === 'fr' ? 'Prix de Base du Véhicule' : 'سعر المركبة الأساسي'}</h5>
-                <div className="space-y-2">
-                  {/* Décomposition réelle appliquée au total : mois, puis semaines,
-                      puis jours — chaque ligne n'apparaît que si elle est facturée. */}
-                  {months > 0 && (
-                    <div className="flex justify-between items-center">
-                      <span>{months} {lang === 'fr' ? (months > 1 ? 'mois' : 'mois') : 'شهر'} × {fmt(unit.month)}</span>
-                      <span className="font-bold">{fmt(monthlyPrice)}</span>
-                    </div>
-                  )}
-                  {weeks > 0 && (
-                    <div className="flex justify-between items-center">
-                      <span>{weeks} {lang === 'fr' ? (weeks > 1 ? 'semaines' : 'semaine') : 'أسبوع'} × {fmt(unit.week)}</span>
-                      <span className="font-bold">{fmt(weeklyPrice)}</span>
-                    </div>
-                  )}
-                  {remainingDays > 0 && (
-                    <div className="flex justify-between items-center">
-                      <span>{remainingDays} {lang === 'fr' ? (remainingDays > 1 ? 'jours' : 'jour') : 'يوم'}{priceBreakdown.extraDaysAtMonthRate ? (lang === 'fr' ? ' supp. (tarif mensuel ÷ 30)' : ' إضافي (السعر الشهري ÷ 30)') : ''} × {fmt(priceBreakdown.dayRate)}</span>
-                      <span className="font-bold">{fmt(remainingPrice)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between items-center border-t border-slate-300 pt-2 text-lg font-bold">
-                    <span>{lang === 'fr' ? 'Sous-total Véhicule' : 'المجموع الفرعي للمركبة'}</span>
-                    <span>{fmt(calculatedBasePrice)}</span>
-                  </div>
+          <Section
+            title={T('Durée de location', 'مدة الكراء')}
+            icon={Hourglass}
+            actions={<Badge tone="primary"><span className="ds-num">{days}</span> {T(days > 1 ? 'jours' : 'jour', 'يوم')}</Badge>}
+          >
+            <div className="p-4 sm:p-5 space-y-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <Field label={T('Semaines', 'أسابيع')}>
+                  <Input
+                    type="number"
+                    min={0}
+                    inputMode="numeric"
+                    value={durationWeeks}
+                    disabled={!s1.departureDate}
+                    onChange={e => setDuration(Number(e.target.value) || 0, durationRemainingDays)}
+                    className="text-center font-bold ds-num"
+                  />
+                </Field>
+                <Field label={T('Jours', 'أيام')}>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={6}
+                    inputMode="numeric"
+                    value={durationRemainingDays}
+                    disabled={!s1.departureDate}
+                    onChange={e => setDuration(durationWeeks, Number(e.target.value) || 0)}
+                    className="text-center font-bold ds-num"
+                  />
+                </Field>
+                <div className="ds-well col-span-2 px-3 py-2.5 min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Facturation', 'الفوترة')}</p>
+                  <p className="truncate text-[14px] font-bold text-saas-text-main">{billing}</p>
+                  <p className="truncate text-[11px] text-saas-text-muted">{T('Retour le', 'العودة في')} {fmtDay(s1.returnDate)}</p>
                 </div>
               </div>
-
-          {/* Services */}
-          {regularServices.length > 0 && (
-            <div className="bg-blue-50 rounded-lg p-4">
-              <h5 className="font-bold text-blue-900 mb-3">{lang === 'fr' ? 'Services Supplémentaires' : 'الخدمات الإضافية'}</h5>
-              <div className="space-y-2">
-                {regularServices.map((service) => (
-                  <div key={service.id} className="flex justify-between items-center">
-                    <span>{service.name}</span>
-                    <span>{fmtDzd(service.price)}</span>
-                  </div>
-                ))}
-                <div className="flex justify-between items-center border-t border-blue-300 pt-2 font-bold">
-                  <span>{lang === 'fr' ? 'Total Services' : 'إجمالي الخدمات'}</span>
-                  <span>{fmt(servicesTotal)}</span>
-                </div>
-              </div>
+              <p className="flex items-center gap-1.5 text-[12px] text-saas-text-muted">
+                <Info size={13} className="shrink-0" />
+                {T('Modifier la durée déplace la date de retour.', 'تعديل المدة يغيّر تاريخ العودة.')}
+              </p>
+              <AnimatePresence>
+                {periodConflict && (
+                  <Notice tone="error" icon={AlertTriangle}>
+                    {T(
+                      "Ce véhicule est déjà réservé sur une partie de la nouvelle période : raccourcissez la durée ou choisissez un autre véhicule à l'étape 2.",
+                      'هذه المركبة محجوزة في جزء من الفترة الجديدة: قلّص المدة أو اختر مركبة أخرى في الخطوة 2.',
+                    )}
+                  </Notice>
+                )}
+              </AnimatePresence>
             </div>
-          )}
+          </Section>
 
-          {/* Assurance de protection sélectionnée */}
-          {formData.protectionAssurance && (
-            <div className="bg-red-50 rounded-lg p-4 border border-red-200">
-              <h5 className="font-bold text-red-900 mb-3 flex items-center gap-2">
-                🛡️ {lang === 'fr' ? 'Assurance de Protection' : 'تأمين الحماية'}
-              </h5>
-              <div className="flex justify-between items-center mb-2">
-                <span className="font-bold">{formData.protectionAssurance.name}</span>
-                <span className="text-sm text-red-700">
-                  {fmtDzd(formData.protectionAssurance.pricePerDay || 0)}/{lang === 'fr' ? 'j' : 'ي'} × {days}
-                </span>
-              </div>
-              {formData.protectionAssurance.items && formData.protectionAssurance.items.length > 0 && (
-                <div className="space-y-1 mb-2">
-                  {formData.protectionAssurance.items.map((item) => (
-                    <div key={item.linkId || item.itemId} className="flex items-center gap-2 text-sm">
-                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] flex-shrink-0 ${
-                        item.status ? 'bg-green-200 text-green-800' : 'bg-red-200 text-red-700'
-                      }`}>
-                        {item.status ? '✓' : '✕'}
-                      </span>
-                      <span className={item.status ? 'text-slate-700' : 'text-slate-400 line-through'}>{item.name}</span>
+          <Section title={T('Location du véhicule', 'كراء المركبة')} icon={CarFront}>
+            <div className="p-4 sm:p-5 space-y-4">
+              {selectedCar && (
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    { label: T('Jour', 'يوم'), dzd: dzdUnit.day, eur: eurUnit.day, explicit: selectedCar.priceDayEur !== undefined },
+                    { label: T('Semaine', 'أسبوع'), dzd: dzdUnit.week, eur: eurUnit.week, explicit: selectedCar.priceWeekEur !== undefined },
+                    { label: T('Mois', 'شهر'), dzd: dzdUnit.month, eur: eurUnit.month, explicit: selectedCar.priceMonthEur !== undefined },
+                  ]).map(row => (
+                    <div key={row.label} className="ds-well px-2 py-2.5 text-center min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{row.label}</p>
+                      <p className={`truncate text-[14px] font-bold ds-num ${paymentCurrency === 'DZD' ? 'text-saas-text-main' : 'text-saas-text-muted'}`}>
+                        {formatMoney(row.dzd || 0, 'DZD')}
+                      </p>
+                      <p
+                        className={`truncate text-[12px] font-semibold ds-num ${paymentCurrency === 'EUR' ? 'text-amber-400' : 'text-amber-400/60'}`}
+                        title={row.explicit
+                          ? T('Tarif en euros défini pour ce véhicule', 'سعر باليورو محدد لهذه المركبة')
+                          : T(`Converti au taux de ${rate} DA/€`, `محول بسعر ${rate} د.ج/€`)}
+                      >
+                        {!row.explicit && '≈ '}{formatMoney(row.eur || 0, 'EUR')}
+                      </p>
                     </div>
                   ))}
                 </div>
               )}
-              <div className="flex justify-between items-center border-t border-red-300 pt-2 font-bold">
-                <span>{lang === 'fr' ? 'Total Assurance' : 'إجمالي التأمين'}</span>
-                <span>{fmt(protectionAssuranceCost)}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Option « Livraison à Alger (aéroport) » — proposée pour toute durée.
-              Moins de 10 jours : facturée au client. 10 jours ou plus : prise en
-              charge par le propriétaire du véhicule (non facturée au client).
-              Dans les deux cas, les frais reviennent à 100 % à CAR SALAM. */}
-          {days > 0 && (
-            <div className="bg-indigo-50 rounded-lg p-4 border border-indigo-200 space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <h5 className="font-bold text-indigo-900 flex items-center gap-2">
-                  🛫 {lang === 'fr' ? "Livraison à Alger (aéroport)" : 'التوصيل إلى الجزائر (المطار)'}
-                </h5>
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={deliveryFee > 0}
-                    onChange={e => setDeliveryFee(e.target.checked ? AIRPORT_DELIVERY_FEE_DZD : 0)}
-                    className="w-4 h-4 accent-indigo-600"
-                  />
-                  <span className="text-xs font-bold text-indigo-800">
-                    {deliveryFee > 0
-                      ? (lang === 'fr' ? 'Ajoutée' : 'مضافة')
-                      : (lang === 'fr' ? 'Ajouter' : 'إضافة')}
-                  </span>
-                </label>
-              </div>
-
-              {deliveryFee > 0 && (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={0}
-                    step={100}
-                    inputMode="decimal"
-                    dir="ltr"
-                    value={deliveryFee}
-                    onChange={e => setDeliveryFee(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-40 p-2 border border-indigo-300 rounded-lg font-bold"
-                  />
-                  <span className="text-xs font-bold text-indigo-800">DA</span>
-                </div>
-              )}
-
-              {isOwnerPayingDelivery ? (
-                <p className="text-[12px] font-medium text-green-800">
-                  🟢 {lang === 'fr'
-                    ? `Location de ${days} jour(s) (${deliveryThresholdDays} jours ou plus) : frais pris en charge par le propriétaire — non facturés au client, conservés par CAR SALAM.`
-                    : `كراء ${days} يوم (${deliveryThresholdDays} أيام أو أكثر): الرسوم على عاتق المالك — لا تُفوتر على العميل، وتبقى من حق CAR SALAM.`}
-                </p>
-              ) : (
-                <p className="text-[12px] font-medium text-indigo-800">
-                  {lang === 'fr'
-                    ? `Location de ${days} jour(s) (moins de ${deliveryThresholdDays}) : frais facturés au client, conservés intégralement par CAR SALAM.`
-                    : `كراء ${days} يوم (أقل من ${deliveryThresholdDays}): الرسوم تُفوتر على العميل، وتبقى بالكامل من حق CAR SALAM.`}
-                  {deliveryFee > 0 && (
-                    <span className="block mt-1 font-bold text-indigo-900" dir="ltr">
-                      + {deliveryFee.toLocaleString()} DA
-                    </span>
-                  )}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Frais de livraison d'agence (aller / retour) */}
-          {agencyDelivery && (agencyDelivery.aller.amount > 0 || agencyDelivery.retour.amount > 0 || agencyDelivery.aller.enabled || agencyDelivery.retour.enabled) && (
-            <div className="bg-sky-50 rounded-lg p-4 border border-sky-200 space-y-3">
-              <div>
-                <h5 className="font-bold text-sky-900">
-                  🚚 {lang === 'fr' ? "Frais de livraison de l'agence" : 'رسوم توصيل الوكالة'}
-                </h5>
-                <p className="text-[11px] font-medium text-sky-700 mt-1">
-                  {lang === 'fr'
-                    ? "Activés automatiquement d'après les agences de départ et de retour (Alger comme inter-wilayas). Décochez pour ne pas les retenir."
-                    : 'تُفعَّل تلقائيًا حسب وكالتي الانطلاق والإرجاع (الجزائر أو بين الولايات). ألغِ التحديد لعدم احتسابها.'}
-                </p>
-                <p className="text-[11px] font-bold text-sky-800 mt-1">
-                  {isOwnerPayingDelivery
-                    ? (lang === 'fr'
-                        ? `🟢 Location de ${days} jour(s) (${deliveryThresholdDays} jours ou plus) : frais de livraison et de restitution pris en charge par le propriétaire — non facturés au client, conservés par CAR SALAM.`
-                        : `🟢 كراء ${days} يوم (${deliveryThresholdDays} أيام أو أكثر): رسوم التوصيل والإرجاع على عاتق المالك — لا تُفوتر على العميل، وتبقى من حق CAR SALAM.`)
-                    : (lang === 'fr'
-                        ? '🔵 Location de moins de ' + deliveryThresholdDays + ' jours : frais facturés au client et conservés intégralement par CAR SALAM.'
-                        : '🔵 كراء أقل من ' + deliveryThresholdDays + ' أيام: الرسوم تُفوتر على العميل وتبقى بالكامل من حق CAR SALAM.')}
-                </p>
-              </div>
-              {(['aller', 'retour'] as const).map(leg => {
-                const l = agencyDelivery[leg];
-                return (
-                  <div key={leg} className={`flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 ${l.enabled ? 'border-sky-300 bg-white' : 'border-slate-200 bg-slate-50 opacity-70'}`}>
-                    <label className="flex items-center gap-2 cursor-pointer select-none flex-1 min-w-[180px]">
-                      <input
-                        type="checkbox"
-                        checked={l.enabled}
-                        onChange={e => updateDeliveryLeg(leg, { enabled: e.target.checked })}
-                        className="w-4 h-4 accent-sky-600"
-                      />
-                      <span className="text-sm font-bold text-slate-800">
-                        {leg === 'aller'
-                          ? (lang === 'fr' ? '➡️ Livraison aller' : '➡️ توصيل ذهاب')
-                          : (lang === 'fr' ? '⬅️ Livraison retour' : '⬅️ توصيل إياب')}
-                        {l.agencyName && <span className="ms-1 text-xs font-medium text-slate-500">({l.agencyName})</span>}
-                      </span>
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min={0}
-                        step={100}
-                        value={l.amount}
-                        disabled={!l.enabled}
-                        onChange={e => updateDeliveryLeg(leg, { amount: Math.max(0, Number(e.target.value) || 0) })}
-                        className="w-28 px-2 py-1 border border-sky-200 rounded-md text-sm font-bold text-right"
-                      />
-                      <span className="text-xs font-bold text-slate-500">DA</span>
-                    </div>
-                  </div>
-                );
-              })}
-              <div className="flex justify-between items-center border-t border-sky-300 pt-2 font-bold text-sky-900">
-                <span>{lang === 'fr' ? 'Total livraison' : 'إجمالي التوصيل'}</span>
-                <span className={isOwnerPayingDelivery ? 'text-green-700' : ''}>
-                  {fmt(agencyDeliveryAmount)}
-                  {isOwnerPayingDelivery && (
-                    <span className="ms-2 text-[11px] font-bold">
-                      ({lang === 'fr' ? 'non facturé au client' : 'غير مفوترة على العميل'})
-                    </span>
-                  )}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* TVA Section */}
-          <div className="bg-yellow-50 rounded-lg p-4 border border-yellow-200">
-            <div className="flex items-center justify-between mb-3">
-              <h5 className="font-bold text-yellow-900">{lang === 'fr' ? 'Taxe sur la Valeur Ajoutée (TVA)' : 'ضريبة القيمة المضافة (TVA)'}</h5>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={tvaEnabled}
-                  onChange={(e) => setTvaEnabled(e.target.checked)}
-                  className="w-4 h-4 text-yellow-600 border-yellow-300 rounded focus:ring-yellow-500"
-                />
-                <span className="font-bold text-yellow-900">{lang === 'fr' ? 'Appliquer TVA' : 'تطبيق TVA'}</span>
-              </label>
-            </div>
-
-            {tvaEnabled && (
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-sm font-bold text-yellow-800 mb-2">
-                    {lang === 'fr' ? 'Taux de TVA' : 'معدل TVA'}
-                  </label>
-                  <select
-                    value={tvaRate}
-                    onChange={(e) => setTvaRate(Number(e.target.value))}
-                    className="w-full p-2 border border-yellow-300 rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-transparent"
-                  >
-                    {tvaRates.map((rate) => (
-                      <option key={rate} value={rate}>{rate}%</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex justify-between items-center text-lg font-bold text-yellow-900">
-                  <span>TVA ({tvaRate}%)</span>
-                  <span>{fmt(tvaAmount)}</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Final Total — toujours éditable, pas de case à cocher */}
-          <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl p-5 border-2 border-green-200">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <p className="text-xl font-black text-green-900">
-                  {lang === 'fr' ? 'TOTAL LOCATION' : 'إجمالي التأجير'}
-                </p>
-                <p className="text-xs text-green-700 mt-1">
-                  {isManualTotal
-                    ? (lang === 'fr'
-                        ? `Montant forcé — calculé : ${fmt(computedPrice)}`
-                        : `مبلغ مُحدَّد يدويًا — المحسوب: ${fmt(computedPrice)}`)
-                    : (lang === 'fr'
-                        ? 'Calculé automatiquement — modifiable directement'
-                        : 'محسوب تلقائيًا — قابل للتعديل مباشرة')}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step={paymentCurrency === 'EUR' ? '0.01' : '1'}
-                    value={manualTotal === '' ? computedPrice : manualTotal}
-                    onChange={(e) => {
-                      const value = e.target.value.trim();
-                      if (value === '') { setManualTotal(''); return; }
-                      const numValue = parseFloat(value);
-                      if (!isNaN(numValue) && numValue >= 0) {
-                        setManualTotal(roundIn(numValue, paymentCurrency));
-                      }
-                    }}
-                    className={`w-44 ps-3 pe-10 py-3 rounded-xl text-right text-2xl font-black focus:ring-2 focus:ring-green-500 focus:border-transparent ${
-                      isManualTotal
-                        ? 'border-2 border-amber-400 bg-amber-50 text-amber-900'
-                        : 'border-2 border-green-300 bg-white text-green-900'
-                    }`}
-                  />
-                  <span className="absolute end-3 top-1/2 -translate-y-1/2 text-lg font-black text-green-700 pointer-events-none">
-                    {currencySymbol(paymentCurrency)}
-                  </span>
-                </div>
-
-                {isManualTotal && (
-                  <button
-                    type="button"
-                    onClick={() => setManualTotal('')}
-                    title={lang === 'fr' ? 'Revenir au total calculé' : 'العودة إلى المجموع المحسوب'}
-                    className="px-3 py-3 rounded-xl bg-white border-2 border-green-300 text-green-800 font-black hover:bg-green-50 transition-colors"
-                  >
-                    ↺
-                  </button>
+              <div className="divide-y divide-saas-border">
+                {months > 0 && (
+                  <PriceLine label={`${months} ${T('mois', 'شهر')} × ${fmt(unit.month)}`} value={fmt(monthlyPrice)} />
                 )}
+                {weeks > 0 && (
+                  <PriceLine label={`${weeks} ${T(weeks > 1 ? 'semaines' : 'semaine', 'أسبوع')} × ${fmt(unit.week)}`} value={fmt(weeklyPrice)} />
+                )}
+                {remainingDays > 0 && (
+                  <PriceLine
+                    label={`${remainingDays} ${T(remainingDays > 1 ? 'jours' : 'jour', 'يوم')} × ${fmt(priceBreakdown.dayRate)}`}
+                    hint={priceBreakdown.extraDaysAtMonthRate ? T('Jours supplémentaires au tarif mensuel ÷ 30', 'أيام إضافية بالسعر الشهري ÷ 30') : undefined}
+                    value={fmt(remainingPrice)}
+                  />
+                )}
+                <PriceLine strong label={T('Sous-total véhicule', 'المجموع الفرعي للمركبة')} value={fmt(calculatedBasePrice)} />
               </div>
             </div>
+          </Section>
 
-            <div className="mt-3 pt-3 border-t border-green-200 flex flex-wrap gap-x-6 gap-y-1 text-sm text-green-700">
-              {paymentCurrency === 'EUR' && (
-                <span>{lang === 'fr' ? 'Équivalent :' : 'المعادل:'} <span className="font-bold">{formatMoney(totalPriceDzd, 'DZD')}</span></span>
-              )}
-              {tvaEnabled && (
-                <span>{lang === 'fr' ? 'Dont TVA :' : 'تشمل TVA:'} <span className="font-bold">{fmt(tvaAmount)}</span> ({tvaRate}%)</span>
-              )}
-            </div>
-          </div>
-
-          {/* Deposit with toggle and manual edit, only display if activated */}
-          <div className="space-y-3 py-3 border-t border-slate-300">
-            <label className="flex items-center gap-2 ml-4">
-              <input
-                type="checkbox"
-                checked={cautionEnabled}
-                onChange={(e) => setCautionEnabled(e.target.checked)}
-                className="w-4 h-4 text-blue-600 border-blue-300 rounded focus:ring-blue-500"
-              />
-              <span className="font-bold text-blue-700">{lang === 'fr' ? 'Activer Caution' : 'تفعيل الضمان'}</span>
-            </label>
-            {cautionEnabled && (
-              <div className="ml-4 space-y-3">
-                {/* Currency Selector */}
-                <div className="flex gap-2 items-center">
-                  <span className="font-bold text-blue-700">{lang === 'fr' ? 'Devise' : 'العملة'}: </span>
-                  <select
-                    value={cautionCurrency}
-                    onChange={(e) => {
-                      setCautionCurrency(e.target.value as 'DZD' | 'EUR');
-                      if (e.target.value === 'DZD') {
-                        setEuroAmount('');
-                      } else {
-                        setEditedDeposit('');
-                      }
-                    }}
-                    className="p-2 border border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent font-bold"
-                  >
-                    <option value="DZD">DZD (DA)</option>
-                    <option value="EUR">EUR (€)</option>
-                  </select>
-                </div>
-
-                {/* DZD Mode */}
-                {cautionCurrency === 'DZD' && (
-                  <div className="flex gap-2 items-center">
-                    <span className="font-bold text-blue-700">{lang === 'fr' ? 'Caution (remboursable)' : 'الضمان (قابل للاسترداد)'}: </span>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      value={editedDeposit === '' ? '' : editedDeposit}
-                      onChange={(e) => {
-                        const value = e.target.value.trim();
-                        if (value === '') {
-                          setEditedDeposit('');
-                        } else {
-                          const numValue = parseInt(value, 10);
-                          if (!isNaN(numValue) && numValue >= 0) {
-                            setEditedDeposit(numValue);
-                          }
-                        }
-                      }}
-                      className="w-32 p-2 border border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-right font-bold"
-                      placeholder="0"
+          <Section title={T('Options et frais', 'الخيارات والرسوم')} icon={Receipt}>
+            <div className="p-4 sm:p-5 space-y-4">
+              {priceServices.length > 0 || formData.protectionAssurance ? (
+                <div className="divide-y divide-saas-border">
+                  {priceServices.map((service: any, i: number) => (
+                    <PriceLine key={service.id || i} label={service.name || service.service_name} value={fmtDzd(Number(service.price) || 0)} />
+                  ))}
+                  {formData.protectionAssurance && (
+                    <PriceLine
+                      label={<span className="inline-flex items-center gap-1.5"><ShieldCheck size={13} className="text-saas-primary-via" /> {formData.protectionAssurance.name}</span>}
+                      hint={`${fmtDzd(formData.protectionAssurance.pricePerDay || 0)} / ${T('jour', 'يوم')} × ${days}`}
+                      value={fmt(protectionAssuranceCost)}
                     />
-                    <span className="text-blue-700 font-bold">DA</span>
-                  </div>
-                )}
+                  )}
+                  <PriceLine strong label={T('Total des options', 'مجموع الخيارات')} value={fmt(optionsTotal)} />
+                </div>
+              ) : (
+                <p className="flex items-center gap-1.5 text-[13px] text-saas-text-muted">
+                  <Info size={14} className="shrink-0" />
+                  {T("Aucune option choisie à l'étape 5.", 'لم يتم اختيار أي خيار في الخطوة 5.')}
+                </p>
+              )}
 
-                {/* EUR Mode */}
-                {cautionCurrency === 'EUR' && (
-                  <div className="space-y-2">
-                    <div className="flex gap-2 items-center">
-                      <span className="font-bold text-blue-700">{lang === 'fr' ? 'Montant EUR' : 'المبلغ بالیورو'}: </span>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        value={euroAmount === '' ? '' : euroAmount}
-                        onChange={(e) => {
-                          const value = e.target.value.trim();
-                          if (value === '') {
-                            setEuroAmount('');
-                          } else {
-                            const numValue = parseFloat(value);
-                            if (!isNaN(numValue) && numValue >= 0) {
-                              setEuroAmount(numValue);
-                            }
-                          }
-                        }}
-                        className="w-32 p-2 border border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-right font-bold"
-                        placeholder="0"
-                      />
-                      <span className="text-blue-700 font-bold">€</span>
-                    </div>
-
-                    <div className="flex gap-2 items-center">
-                      <span className="font-bold text-blue-700">{lang === 'fr' ? 'Taux de change' : 'سعر الصرف'}: </span>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        value={euroRate === '' ? '' : euroRate}
-                        onChange={(e) => {
-                          setRateTouched(true);
-                          const value = e.target.value.trim();
-                          if (value === '') {
-                            setEuroRate('');
-                          } else {
-                            const numValue = parseFloat(value);
-                            if (!isNaN(numValue) && numValue > 0) {
-                              setEuroRate(numValue);
-                            }
-                          }
-                        }}
-                        className="w-32 p-2 border border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-right font-bold"
-                        placeholder="145"
-                      />
-                      <span className="text-blue-700 font-bold">DA/€</span>
-                    </div>
-
-                    {euroAmount && euroRate && (
-                      <div className="p-2 bg-blue-50 rounded-lg border border-blue-200">
-                        <p className="text-sm text-blue-700">
-                          {lang === 'fr' ? '= ' : '= '} 
-                          <span className="font-bold">{Math.round(Number(euroAmount) * Number(euroRate)).toLocaleString()}</span> DA
-                        </p>
+              {days > 0 && (
+                <div className="ds-well p-3 sm:p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <OptionIcon icon={Plane} />
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-bold text-saas-text-main">{T('Livraison à Alger (aéroport)', 'التوصيل إلى الجزائر (المطار)')}</p>
+                        <p className="text-[11px] text-saas-text-muted">{payerNote}</p>
                       </div>
+                    </div>
+                    <Switch
+                      checked={deliveryFee > 0}
+                      onChange={v => setDeliveryFee(v ? AIRPORT_DELIVERY_FEE_DZD : 0)}
+                      ariaLabel={T('Livraison à Alger (aéroport)', 'التوصيل إلى الجزائر (المطار)')}
+                    />
+                  </div>
+                  <Reveal open={deliveryFee > 0}>
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <div className="w-40">
+                        <MoneyInput
+                          symbol="DA"
+                          step={100}
+                          value={deliveryFee}
+                          onChange={e => setDeliveryFee(Math.max(0, Number(e.target.value) || 0))}
+                          aria-label={T('Montant de la livraison (DA)', 'مبلغ التوصيل (دج)')}
+                        />
+                      </div>
+                      {isOwnerPayingDelivery
+                        ? <Badge tone="success">{T('Non facturée au client', 'غير مفوترة على العميل')}</Badge>
+                        : <Badge tone="info">{T('Facturée au client', 'مفوترة على العميل')}</Badge>}
+                    </div>
+                  </Reveal>
+                </div>
+              )}
+
+              {showAgencyDelivery && agencyDelivery && (
+                <div className="ds-well p-3 sm:p-4 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <OptionIcon icon={Truck} />
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-saas-text-main">{T("Livraison par l'agence", 'توصيل الوكالة')}</p>
+                      <p className="text-[11px] text-saas-text-muted">
+                        {T(
+                          "Proposée d'après les agences de départ et de retour. Désactivez une étape pour ne pas la retenir.",
+                          'مقترحة حسب وكالتي الانطلاق والإرجاع. ألغِ تفعيل مرحلة لعدم احتسابها.',
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  {(['aller', 'retour'] as const).map(leg => {
+                    const l = agencyDelivery[leg];
+                    const legLabel = `${leg === 'aller' ? T('Aller', 'ذهاب') : T('Retour', 'إياب')}${l.agencyName ? ` · ${l.agencyName}` : ''}`;
+                    return (
+                      <div
+                        key={leg}
+                        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-saas-border px-3 py-2 transition-opacity ${
+                          l.enabled ? 'bg-saas-surface' : 'opacity-60'
+                        }`}
+                      >
+                        <Switch checked={l.enabled} onChange={v => updateDeliveryLeg(leg, { enabled: v })} label={legLabel} />
+                        <div className="w-36">
+                          <MoneyInput
+                            symbol="DA"
+                            step={100}
+                            value={l.amount}
+                            disabled={!l.enabled}
+                            onChange={e => updateDeliveryLeg(leg, { amount: Math.max(0, Number(e.target.value) || 0) })}
+                            aria-label={legLabel}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <PriceLine
+                    strong
+                    label={T('Total livraison', 'مجموع التوصيل')}
+                    hint={payerNote}
+                    value={fmt(agencyDeliveryAmount)}
+                    strike={isOwnerPayingDelivery && agencyDeliveryAmount > 0}
+                    tone={isOwnerPayingDelivery ? 'success' : undefined}
+                  />
+                </div>
+              )}
+
+              <div className="ds-well p-3 sm:p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <OptionIcon icon={Receipt} />
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-saas-text-main">{T('TVA', 'الضريبة على القيمة المضافة')}</p>
+                      <p className="text-[11px] text-saas-text-muted">
+                        {T('Calculée sur le véhicule et les options, hors livraison.', 'تُحسب على المركبة والخيارات، دون التوصيل.')}
+                      </p>
+                    </div>
+                  </div>
+                  <Switch checked={tvaEnabled} onChange={setTvaEnabled} ariaLabel={T('Appliquer la TVA', 'تطبيق الضريبة')} />
+                </div>
+                <Reveal open={tvaEnabled}>
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <div className="w-32">
+                      <Select value={tvaRate} onChange={e => setTvaRate(Number(e.target.value))} aria-label={T('Taux de TVA', 'معدل الضريبة')}>
+                        {tvaRates.map(r => <option key={r} value={r}>{r} %</option>)}
+                      </Select>
+                    </div>
+                    <span className="text-[14px] font-bold text-saas-text-main ds-num">{fmt(tvaAmount)}</span>
+                  </div>
+                </Reveal>
+              </div>
+
+              <div className="ds-panel ds-panel-success">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="ds-panel-title"><Wallet size={15} /> {T('Total de la location', 'مجموع الكراء')}</p>
+                    <p className="ds-panel-text">
+                      {isManualTotal
+                        ? T(`Montant forcé — calculé : ${fmt(computedPrice)}`, `مبلغ محدد يدويًا — المحسوب: ${fmt(computedPrice)}`)
+                        : T('Calculé automatiquement, modifiable directement.', 'محسوب تلقائيًا، قابل للتعديل مباشرة.')}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-full sm:w-48">
+                      <MoneyInput
+                        symbol={currencySymbol(paymentCurrency)}
+                        step={paymentCurrency === 'EUR' ? '0.01' : '1'}
+                        value={manualTotal === '' ? computedPrice : manualTotal}
+                        onChange={e => {
+                          const value = e.target.value.trim();
+                          if (value === '') { setManualTotal(''); return; }
+                          const n = parseFloat(value);
+                          if (!isNaN(n) && n >= 0) setManualTotal(roundIn(n, paymentCurrency));
+                        }}
+                        aria-label={T('Total de la location', 'مجموع الكراء')}
+                        className={`!text-[17px] ${isManualTotal ? '!border-amber-400' : ''}`}
+                      />
+                    </div>
+                    {isManualTotal && (
+                      <Button size="sm" variant="outline" icon={RotateCcw} onClick={() => setManualTotal('')} title={T('Revenir au total calculé', 'العودة إلى المجموع المحسوب')}>
+                        {T('Recalculer', 'إعادة الحساب')}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title={T('Caution', 'الضمان')}
+            icon={Lock}
+            actions={
+              <Switch
+                checked={cautionEnabled}
+                onChange={setCautionEnabled}
+                label={cautionEnabled ? T('Demandée', 'مطلوبة') : T('Aucune', 'بدون')}
+              />
+            }
+          >
+            {cautionEnabled ? (
+              <div className="p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-[13px] text-saas-text-muted">
+                    {T('Remboursable à la restitution du véhicule.', 'قابلة للاسترداد عند إرجاع المركبة.')}
+                  </p>
+                  <SegmentedTabs
+                    size="sm"
+                    options={currencyOptions}
+                    value={cautionCurrency}
+                    onChange={v => {
+                      setCautionCurrency(v);
+                      if (v === 'DZD') setEuroAmount('');
+                      else setEditedDeposit('');
+                    }}
+                  />
+                </div>
+                {cautionCurrency === 'DZD' ? (
+                  <Field
+                    label={T('Montant de la caution (DA)', 'مبلغ الضمان (دج)')}
+                    hint={selectedCar ? T(
+                      `Caution du véhicule : ${formatMoney(Number(selectedCar.deposit) || 0, 'DZD')}`,
+                      `ضمان المركبة: ${formatMoney(Number(selectedCar.deposit) || 0, 'DZD')}`,
+                    ) : undefined}
+                    className="sm:max-w-xs"
+                  >
+                    <MoneyInput
+                      symbol="DA"
+                      value={editedDeposit}
+                      placeholder="0"
+                      onChange={e => {
+                        const value = e.target.value.trim();
+                        if (value === '') { setEditedDeposit(''); return; }
+                        const n = parseInt(value, 10);
+                        if (!isNaN(n) && n >= 0) setEditedDeposit(n);
+                      }}
+                    />
+                  </Field>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field label={T('Montant en euros', 'المبلغ باليورو')}>
+                      <MoneyInput
+                        symbol="€"
+                        step="0.01"
+                        value={euroAmount}
+                        placeholder="0"
+                        onChange={e => {
+                          const value = e.target.value.trim();
+                          if (value === '') { setEuroAmount(''); return; }
+                          const n = parseFloat(value);
+                          if (!isNaN(n) && n >= 0) setEuroAmount(n);
+                        }}
+                      />
+                    </Field>
+                    <Field label={T('Taux de change (DA / €)', 'سعر الصرف (دج / €)')}>
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        min={1}
+                        step="0.01"
+                        value={euroRate}
+                        placeholder={String(DEFAULT_EUR_RATE)}
+                        onChange={e => handleRateInput(e.target.value)}
+                        className="text-end font-bold ds-num"
+                      />
+                    </Field>
+                    {euroAmount !== '' && euroRate !== '' && (
+                      <p className="sm:col-span-2 text-[13px] text-saas-text-muted">
+                        = <span className="font-bold text-saas-text-main ds-num">{formatMoney(Math.round(Number(euroAmount) * Number(euroRate)), 'DZD')}</span>
+                      </p>
                     )}
                   </div>
                 )}
               </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* PRICING SUMMARY & VERIFICATION */}
-      <div className="bg-gradient-to-r from-indigo-50 to-purple-50 rounded-2xl p-6 border-2 border-indigo-200">
-        <h4 className="text-lg font-black text-indigo-900 mb-4">📋 {lang === 'fr' ? 'Vérification Finale' : 'التحقق النهائي'}</h4>
-        
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Left Column - Pricing */}
-          <div className="space-y-2 bg-white rounded-lg p-4 border border-indigo-200">
-            <h5 className="font-bold text-indigo-900 text-center mb-3">💰 {lang === 'fr' ? 'Détails des Prix' : 'تفاصيل الأسعار'}</h5>
-            
-            <div className="flex justify-between text-sm">
-              <span className="text-indigo-700">{lang === 'fr' ? 'Prix Base:' : 'السعر الأساسي:'}</span>
-              <span className="font-bold text-indigo-900">{fmt(calculatedBasePrice)}</span>
-            </div>
-
-            {servicesTotal > 0 && (
-              <div className="flex justify-between text-sm">
-                <span className="text-indigo-700">{lang === 'fr' ? 'Services:' : 'الخدمات:'}</span>
-                <span className="font-bold text-indigo-900">{fmt(servicesTotal)}</span>
-              </div>
-            )}
-            
-            {deliveryFeeAmount > 0 && (
-              <div className="flex justify-between text-sm">
-                <span className="text-indigo-700">
-                  {lang === 'fr' ? "Livraison à Alger (aéroport)" : 'التوصيل إلى الجزائر (المطار)'}
-                  {clientDeliveryFee === 0 && (
-                    <span className="ms-1 text-xs font-medium text-green-700">
-                      ({lang === 'fr' ? 'à la charge du propriétaire' : 'على عاتق المالك'})
-                    </span>
-                  )}
-                  :
-                </span>
-                <span className={`font-bold ${clientDeliveryFee === 0 ? 'text-green-700 line-through' : 'text-indigo-900'}`}>
-                  {fmt(deliveryFeeAmount)}
-                </span>
-              </div>
-            )}
-
-            {agencyDelivery?.aller.enabled && agencyDelivery.aller.amount > 0 && (
-              <div className="flex justify-between text-sm">
-                <span className="text-indigo-700">
-                  {lang === 'fr' ? 'Livraison aller:' : 'توصيل ذهاب:'}
-                  {isOwnerPayingDelivery && (
-                    <span className="ms-1 text-xs font-medium text-green-700">
-                      ({lang === 'fr' ? 'à la charge du propriétaire' : 'على عاتق المالك'})
-                    </span>
-                  )}
-                </span>
-                <span className={`font-bold ${isOwnerPayingDelivery ? 'text-green-700 line-through' : 'text-indigo-900'}`}>
-                  {fmtDzd(agencyDelivery.aller.amount)}
-                </span>
-              </div>
-            )}
-            {agencyDelivery?.retour.enabled && agencyDelivery.retour.amount > 0 && (
-              <div className="flex justify-between text-sm">
-                <span className="text-indigo-700">
-                  {lang === 'fr' ? 'Livraison retour:' : 'توصيل إياب:'}
-                  {isOwnerPayingDelivery && (
-                    <span className="ms-1 text-xs font-medium text-green-700">
-                      ({lang === 'fr' ? 'à la charge du propriétaire' : 'على عاتق المالك'})
-                    </span>
-                  )}
-                </span>
-                <span className={`font-bold ${isOwnerPayingDelivery ? 'text-green-700 line-through' : 'text-indigo-900'}`}>
-                  {fmtDzd(agencyDelivery.retour.amount)}
-                </span>
-              </div>
-            )}
-            {deliveryFeesTotalAmount > 0 && (
-              <p className="text-[11px] font-medium text-indigo-700/80 border-t border-indigo-100 pt-2">
-                {lang === 'fr'
-                  ? `Frais de livraison / restitution : ${fmt(deliveryFeesTotalAmount)} — conservés intégralement par CAR SALAM${isOwnerPayingDelivery ? ' (pris en charge par le propriétaire, non facturés au client)' : ' (facturés au client)'}.`
-                  : `رسوم التوصيل/الإرجاع: ${fmt(deliveryFeesTotalAmount)} — تبقى بالكامل من حق CAR SALAM${isOwnerPayingDelivery ? ' (على عاتق المالك، غير مفوترة على العميل)' : ' (مفوترة على العميل)'}.`}
+            ) : (
+              <p className="px-4 sm:px-5 py-4 text-[13px] text-saas-text-muted">
+                {T('Aucune caution ne sera demandée au client.', 'لن يُطلب من العميل أي ضمان.')}
               </p>
             )}
+          </Section>
 
-            {tvaEnabled && tvaAmount > 0 && (
-              <div className="flex justify-between text-sm">
-                <span className="text-indigo-700">{lang === 'fr' ? 'TVA (' + tvaRate + '%):' : 'TVA (' + tvaRate + '%):'}</span>
-                <span className="font-bold text-indigo-900">{fmt(tvaAmount)}</span>
+          <Section
+            title={T('Paiement', 'الدفع')}
+            icon={Wallet}
+            actions={
+              <Badge tone={remainingPayment > 0 ? 'warning' : 'success'}>
+                {remainingPayment > 0 ? T('Solde à régler', 'رصيد مستحق') : T('Réglée en totalité', 'مدفوعة بالكامل')}
+              </Badge>
+            }
+          >
+            <div className="p-4 sm:p-5 space-y-5">
+              <div>
+                <div className="mb-2 flex justify-between text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">
+                  <span>{T('Payé à la réservation', 'مدفوع عند الحجز')}</span>
+                  <span>{T('Reste à payer', 'المتبقي')}</span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-saas-bg">
+                  <motion.div
+                    initial={false}
+                    animate={{ width: `${paidPct}%` }}
+                    transition={{ duration: 0.35 }}
+                    className="h-full rounded-full bg-emerald-500"
+                  />
+                </div>
+                <div className="mt-2 flex justify-between text-[14px] font-bold ds-num">
+                  <span className="text-emerald-400">{fmt(advancePayment)}</span>
+                  <span className={remainingPayment > 0 ? 'text-amber-400' : 'text-saas-text-muted'}>{fmt(remainingPayment)}</span>
+                </div>
               </div>
-            )}
 
-            <div className="border-t border-indigo-200 pt-2 flex justify-between text-base font-bold">
-              <span className="text-indigo-900">{lang === 'fr' ? 'TOTAL:' : 'المجموع:'}</span>
-              <span className="text-lg text-indigo-600">{fmt(totalPrice)}</span>
-            </div>
-
-            {paymentCurrency === 'EUR' && (
-              <div className="flex justify-between text-xs">
-                <span className="text-indigo-500">{lang === 'fr' ? 'Équivalent DZD:' : 'المعادل بالدينار:'}</span>
-                <span className="font-bold text-indigo-500">{formatMoney(totalPriceDzd, 'DZD')}</span>
-              </div>
-            )}
-
-            <div className="flex justify-between text-sm pt-2">
-              <span className="text-indigo-700">{lang === 'fr' ? 'Caution:' : 'الضمان:'}</span>
-              <span className="text-right">
-                <span className="font-bold text-indigo-900">{formatMoney(deposit, 'DZD')}</span>
-                {/* Saisie en euros ⇒ c'est ce montant qui fait foi, pas sa conversion. */}
-                <span className="block text-xs font-bold text-amber-700">
-                  {cautionCurrency === 'EUR' && euroAmount !== ''
-                    ? formatMoney(Number(euroAmount), 'EUR')
-                    : `≈ ${formatMoney(fromDzd(deposit, 'EUR', rate), 'EUR')}`}
-                </span>
-              </span>
-            </div>
-          </div>
-
-          {/* Right Column - Duration & Payment */}
-          <div className="space-y-2 bg-white rounded-lg p-4 border border-indigo-200">
-            <h5 className="font-bold text-indigo-900 text-center mb-3">⏱️ {lang === 'fr' ? 'Durée et Paiement' : 'المدة والدفع'}</h5>
-            
-            <div className="flex justify-between text-sm">
-              <span className="text-indigo-700">{lang === 'fr' ? 'Nombre de jours:' : 'عدد الأيام:'}</span>
-              <span className="font-bold text-indigo-900">{days}</span>
-            </div>
-            
-            <div className="flex justify-between text-sm">
-              <span className="text-indigo-700">{lang === 'fr' ? 'Semaines:' : 'الأسابيع:'}</span>
-              <span className="font-bold text-indigo-900">{durationWeeks}</span>
-            </div>
-            
-            <div className="flex justify-between text-sm">
-              <span className="text-indigo-700">{lang === 'fr' ? 'Jours restants:' : 'الأيام المتبقية:'}</span>
-              <span className="font-bold text-indigo-900">{durationRemainingDays}</span>
-            </div>
-
-            <div className="flex justify-between text-sm">
-              <span className="text-indigo-700">{lang === 'fr' ? 'Facturation:' : 'الفوترة:'}</span>
-              <span className="font-bold text-indigo-900">
-                {[
-                  months > 0 ? `${months} ${lang === 'fr' ? 'mois' : 'شهر'}` : null,
-                  weeks > 0 ? `${weeks} ${lang === 'fr' ? (weeks > 1 ? 'sem.' : 'sem.') : 'أسبوع'}` : null,
-                  remainingDays > 0 ? `${remainingDays} ${lang === 'fr' ? 'j' : 'ي'}` : null,
-                ].filter(Boolean).join(' + ') || '—'}
-              </span>
-            </div>
-
-            <div className="border-t border-indigo-200 pt-2">
-              <div className="flex justify-between text-sm mb-2">
-                <span className="text-indigo-700">{lang === 'fr' ? 'Acompte:' : 'الدفعة الأولى:'}</span>
-                <span className="font-bold text-indigo-900">{fmt(advancePayment)}</span>
-              </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-indigo-700">{lang === 'fr' ? 'Reste à payer:' : 'المتبقي:'}</span>
-                <span className="font-bold text-indigo-900">{fmt(remainingPayment)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Data Storage Info */}
-        <div className="mt-4 bg-indigo-100 rounded-lg p-3 border border-indigo-300">
-          <p className="text-xs text-indigo-900 mb-2">
-            <span className="font-bold">💾 {lang === 'fr' ? 'Cette étape sauvegarde:' : 'هذه الخطوة تحفظ:'}</span>
-          </p>
-          <ul className="text-xs text-indigo-800 space-y-1 ml-4">
-            <li>✓ {lang === 'fr' ? 'Devise de règlement: ' : 'عملة الدفع: '}<span className="font-bold">{paymentCurrency === 'EUR' ? `EUR (${rate} DA/€)` : 'DZD'}</span></li>
-            <li>✓ {lang === 'fr' ? 'Prix Total: ' : 'السعر الكلي: '}<span className="font-bold">{fmt(totalPrice)}</span>{paymentCurrency === 'EUR' && <span className="opacity-70"> · {formatMoney(totalPriceDzd, 'DZD')}</span>}</li>
-            <li>✓ {lang === 'fr' ? 'Acompte: ' : 'الدفعة الأولى: '}<span className="font-bold">{fmt(advancePayment)}</span></li>
-            <li>✓ {lang === 'fr' ? 'Reste à payer: ' : 'المتبقي: '}<span className="font-bold">{fmt(remainingPayment)}</span></li>
-            <li>✓ {lang === 'fr' ? 'Caution: ' : 'الضمان: '}<span className="font-bold">{formatMoney(deposit, 'DZD')}</span></li>
-            <li>✓ {lang === 'fr' ? 'Durée: ' : 'المدة: '}<span className="font-bold">{days} {lang === 'fr' ? 'jours' : 'أيام'}</span></li>
-            <li>✓ {lang === 'fr' ? 'TVA Appliquée: ' : 'تطبيق TVA: '}<span className="font-bold">{tvaEnabled ? (lang === 'fr' ? 'Oui (' + tvaRate + '%)' : 'نعم (' + tvaRate + '%)') : (lang === 'fr' ? 'Non' : 'لا')}</span></li>
-          </ul>
-        </div>
-      </div>
-
-      {/* ── Modalités de paiement ─────────────────────────────────────────── */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 bg-slate-50 border-b border-slate-200">
-          <h4 className="text-lg font-black text-slate-900">
-            💳 {lang === 'fr' ? 'Modalités de Paiement' : 'شروط الدفع'}
-          </h4>
-          <span className="text-xs font-bold uppercase tracking-widest text-slate-500">
-            {lang === 'fr' ? 'Réglé en' : 'الدفع بـ'} {paymentCurrency === 'EUR' ? 'EUR (€)' : 'DZD (DA)'}
-          </span>
-        </div>
-
-        <div className="p-6 space-y-6">
-          {/* Barre de répartition acompte / reste */}
-          <div>
-            <div className="flex justify-between text-xs font-bold text-slate-500 mb-2">
-              <span>{lang === 'fr' ? 'Payé à la réservation' : 'مدفوع عند الحجز'}</span>
-              <span>{lang === 'fr' ? 'Reste à payer' : 'المبلغ المتبقي'}</span>
-            </div>
-            <div className="h-3 w-full rounded-full bg-slate-200 overflow-hidden flex">
-              <div
-                className="bg-emerald-500 transition-all duration-300"
-                style={{ width: `${totalPrice > 0 ? Math.min(100, (advancePayment / totalPrice) * 100) : 0}%` }}
-              />
-            </div>
-            <div className="flex justify-between text-sm font-black mt-2">
-              <span className="text-emerald-700">{fmt(advancePayment)}</span>
-              <span className={remainingPayment > 0 ? 'text-amber-700' : 'text-slate-400'}>{fmt(remainingPayment)}</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Acompte : pré-rempli au total (le client règle tout), éditable */}
-            <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50/60 p-4">
-              <label className="block font-bold text-emerald-900 mb-1">
-                💰 {lang === 'fr' ? 'Acompte à la Réservation' : 'الدفعة الأولى عند الحجز'}
-              </label>
-              <p className="text-xs text-emerald-700 mb-3">
-                {advanceInput === ''
-                  ? (lang === 'fr' ? 'Par défaut : le client règle la totalité.' : 'افتراضيًا: يدفع العميل المبلغ كاملًا.')
-                  : (lang === 'fr' ? 'Montant personnalisé.' : 'مبلغ مخصص.')}
-              </p>
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    max={totalPrice}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field
+                  label={T('Acompte encaissé maintenant', 'الدفعة المحصلة الآن')}
+                  hint={advanceInput === ''
+                    ? T('Par défaut, le client règle la totalité.', 'افتراضيًا، يدفع العميل المبلغ كاملًا.')
+                    : T('Montant personnalisé.', 'مبلغ مخصص.')}
+                >
+                  <MoneyInput
+                    symbol={currencySymbol(paymentCurrency)}
                     step={paymentCurrency === 'EUR' ? '0.01' : '1'}
+                    max={totalPrice}
                     value={advanceInput === '' ? totalPrice : advanceInput}
-                    onChange={(e) => {
+                    onChange={e => {
                       const value = e.target.value.trim();
                       if (value === '') { setAdvanceInput(''); return; }
                       const n = parseFloat(value);
-                      if (!isNaN(n) && n >= 0) {
-                        setAdvanceInput(roundIn(Math.min(n, totalPrice), paymentCurrency));
-                      }
+                      if (!isNaN(n) && n >= 0) setAdvanceInput(roundIn(Math.min(n, totalPrice), paymentCurrency));
                     }}
-                    className="w-full ps-3 pe-10 py-3 rounded-lg border-2 border-emerald-300 bg-white text-right text-lg font-black text-emerald-900 focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                   />
-                  <span className="absolute end-3 top-1/2 -translate-y-1/2 font-black text-emerald-700 pointer-events-none">
-                    {currencySymbol(paymentCurrency)}
-                  </span>
+                </Field>
+                <div className="space-y-1.5">
+                  <p className="ds-label">{T('Reste à payer', 'المتبقي')}</p>
+                  <div className={`ds-well flex min-h-[42px] items-center justify-end px-3 text-[15px] font-bold ds-num ${
+                    remainingPayment > 0 ? 'text-amber-400' : 'text-saas-text-muted'
+                  }`}>
+                    {fmt(remainingPayment)}
+                  </div>
+                  <p className="text-[11px] text-saas-text-muted">{T('Total − acompte, calculé automatiquement.', 'المجموع − الدفعة، محسوب تلقائيًا.')}</p>
                 </div>
-                {advanceInput !== '' && (
-                  <button
-                    type="button"
-                    onClick={() => setAdvanceInput('')}
-                    title={lang === 'fr' ? 'Remettre au total' : 'إعادة إلى المجموع'}
-                    className="px-3 py-3 rounded-lg bg-white border-2 border-emerald-300 text-emerald-800 font-black hover:bg-emerald-50 transition-colors"
-                  >
-                    ↺
-                  </button>
+              </div>
+
+              {advanceInput !== '' && (
+                <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => setAdvanceInput('')}>
+                  {T('Le client règle la totalité', 'العميل يدفع المبلغ كاملًا')}
+                </Button>
+              )}
+
+              <Field label={T('Notes de paiement', 'ملاحظات الدفع')}>
+                <Textarea
+                  rows={3}
+                  value={paymentNotes}
+                  onChange={e => setPaymentNotes(e.target.value)}
+                  placeholder={T('Conditions particulières, mode de règlement…', 'شروط خاصة، طريقة الدفع…')}
+                />
+              </Field>
+            </div>
+          </Section>
+        </div>
+
+        {/* ── Synthèse (colonne de droite sur grand écran, en tête sur mobile) ── */}
+        <aside className="order-first xl:order-last xl:sticky xl:top-24 min-w-0">
+          <div className="ds-card p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Le client paie en', 'يدفع العميل بـ')}</p>
+              <SegmentedTabs size="sm" options={currencyOptions} value={paymentCurrency} onChange={switchPaymentCurrency} />
+            </div>
+
+            <Reveal open={paymentCurrency === 'EUR'}>
+              <div className="space-y-2 pb-1">
+                <Field label={T('Taux de change (DA / €)', 'سعر الصرف (دج / €)')}>
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    min={1}
+                    step="0.01"
+                    value={euroRate}
+                    placeholder={String(DEFAULT_EUR_RATE)}
+                    onChange={e => handleRateInput(e.target.value)}
+                    className="text-end font-bold ds-num"
+                  />
+                </Field>
+                {suggestedRate !== null && (
+                  rateTouched && euroRate !== suggestedRate ? (
+                    <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => { setRateTouched(false); setEuroRate(suggestedRate); }}>
+                      {T(`Taux du véhicule (${suggestedRate})`, `سعر المركبة (${suggestedRate})`)}
+                    </Button>
+                  ) : (
+                    <Badge tone="success">{T('Déduit des tarifs du véhicule', 'مستنتج من أسعار المركبة')}</Badge>
+                  )
                 )}
               </div>
+            </Reveal>
+
+            <div className="rounded-2xl bg-linear-to-br from-saas-primary-start to-saas-primary-end p-4 text-white shadow-lg">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-white/75">{T('Total de la location', 'مجموع الكراء')}</p>
+              <motion.p
+                key={totalPrice}
+                initial={{ opacity: 0.4, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="font-display text-3xl font-bold leading-tight ds-num"
+              >
+                {fmt(totalPrice)}
+              </motion.p>
+              <p className="mt-0.5 text-[12px] text-white/80">
+                {days} {T(days > 1 ? 'jours' : 'jour', 'يوم')}
+                {paymentCurrency === 'EUR' && <span className="ds-num"> · ≈ {formatMoney(totalPriceDzd, 'DZD')}</span>}
+                {isManualTotal && <span> · {T('montant forcé', 'مبلغ يدوي')}</span>}
+              </p>
             </div>
 
-            {/* Reste : toujours calculé */}
-            <div className="rounded-xl border-2 border-slate-200 bg-slate-50 p-4">
-              <label className="block font-bold text-slate-900 mb-1">
-                📊 {lang === 'fr' ? 'Reste à Payer' : 'المبلغ المتبقي'}
-              </label>
-              <p className="text-xs text-slate-500 mb-3">
-                {lang === 'fr' ? 'Calculé automatiquement : total − acompte.' : 'محسوب تلقائيًا: المجموع − الدفعة الأولى.'}
-              </p>
-              <div className="relative">
-                <input
-                  type="text"
-                  value={fmt(remainingPayment)}
-                  readOnly
-                  tabIndex={-1}
-                  className={`w-full px-3 py-3 rounded-lg border-2 border-slate-200 text-right text-lg font-black cursor-default ${
-                    remainingPayment > 0 ? 'bg-amber-50 text-amber-900' : 'bg-white text-slate-400'
-                  }`}
+            <div className="divide-y divide-saas-border">
+              <PriceLine label={T('Véhicule', 'المركبة')} value={fmt(calculatedBasePrice)} />
+              {optionsTotal > 0 && <PriceLine label={T('Options', 'الخيارات')} value={fmt(optionsTotal)} />}
+              {deliveryFeesTotalAmount > 0 && (
+                <PriceLine
+                  label={T('Livraison', 'التوصيل')}
+                  value={fmt(deliveryFeesTotalAmount)}
+                  strike={isOwnerPayingDelivery}
+                  tone={isOwnerPayingDelivery ? 'success' : undefined}
                 />
-              </div>
-              {remainingPayment === 0 && (
-                <p className="text-xs font-bold text-emerald-700 mt-2">
-                  ✓ {lang === 'fr' ? 'Réservation intégralement réglée.' : 'تم دفع الحجز بالكامل.'}
-                </p>
+              )}
+              {tvaEnabled && <PriceLine label={`${T('TVA', 'الضريبة')} (${tvaRate} %)`} value={fmt(tvaAmount)} />}
+              {isManualTotal && adjustment !== 0 && (
+                <PriceLine
+                  tone="muted"
+                  label={T('Ajustement manuel', 'تعديل يدوي')}
+                  value={`${adjustment > 0 ? '+' : '−'} ${fmt(Math.abs(adjustment))}`}
+                />
               )}
             </div>
-          </div>
 
-          <div>
-            <label className="block font-bold text-slate-900 mb-2">
-              📝 {lang === 'fr' ? 'Notes de Paiement' : 'ملاحظات الدفع'}
-            </label>
-            <textarea
-              value={paymentNotes}
-              onChange={(e) => setPaymentNotes(e.target.value)}
-              className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-400 focus:border-transparent"
-              rows={3}
-              placeholder={lang === 'fr' ? 'Conditions spéciales de paiement...' : 'شروط دفع خاصة...'}
-            />
+            <div className="grid grid-cols-2 gap-2">
+              <div className="ds-well px-3 py-2.5 min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Acompte', 'الدفعة')}</p>
+                <p className="truncate text-[14px] font-bold text-emerald-400 ds-num">{fmt(advancePayment)}</p>
+              </div>
+              <div className="ds-well px-3 py-2.5 min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Reste', 'المتبقي')}</p>
+                <p className={`truncate text-[14px] font-bold ds-num ${remainingPayment > 0 ? 'text-amber-400' : 'text-saas-text-muted'}`}>{fmt(remainingPayment)}</p>
+              </div>
+              <div className="ds-well col-span-2 flex items-center justify-between gap-3 px-3 py-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[12px] text-saas-text-muted"><Lock size={12} /> {T('Caution', 'الضمان')}</span>
+                <span className="truncate text-[13px] font-bold text-saas-text-main ds-num">
+                  {!cautionEnabled
+                    ? T('Aucune', 'بدون')
+                    : cautionCurrency === 'EUR' && euroAmount !== ''
+                      ? `${formatMoney(Number(euroAmount), 'EUR')} · ${formatMoney(cautionDzd, 'DZD')}`
+                      : formatMoney(cautionDzd, 'DZD')}
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );

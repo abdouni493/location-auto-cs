@@ -9,6 +9,7 @@ import { TRANSLATIONS } from '../constants';
 import { DatabaseService } from '../services/DatabaseService';
 import { AuthService, authErrorMessage } from '../services/AuthService';
 import { BrandMark } from './BrandMark';
+import { DEFAULT_AGENCY_NAME } from '../utils/branding';
 import {
   Button, Field, Notice, easeEnter, springSoft, staggerContainer, staggerItem,
 } from './ui';
@@ -42,7 +43,7 @@ export const Login: React.FC<LoginProps> = ({ lang, onLogin }) => {
   const [agencyBranding, setAgencyBranding] = useState<AgencyBranding>({
     logo: '',
     navbarLogo: '',
-    name: 'AutoLocation'
+    name: DEFAULT_AGENCY_NAME
   });
 
   useEffect(() => {
@@ -67,7 +68,7 @@ export const Login: React.FC<LoginProps> = ({ lang, onLogin }) => {
           setAgencyBranding({
             logo: settings.logo || '',
             navbarLogo: settings.navbar_logo || '',
-            name: settings.name || 'AutoLocation'
+            name: settings.name || DEFAULT_AGENCY_NAME
           });
         }
       } catch (err) {

@@ -837,7 +837,7 @@
   cursor: not-allowed;
   background-color: var(--color-saas-bg);
 }
-.ds-select { appearance: none; padding-right: 2.25rem; cursor: pointer; }
+.ds-select { appearance: none; padding-inline-end: 2.25rem; cursor: pointer; }
 
 /* ── Champ à icône ──
    L'écran de connexion plaçait ses icônes en `left-4` avec un `pl-12` : en

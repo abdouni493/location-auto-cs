@@ -221,9 +221,9 @@ export interface FleetTotals {
   ownerPayout: number;
   commissionEarned: number;
   ownerDeliveryFees: number;
-  /** Frais de livraison facturés aux clients — 100 % CAR SALAM. */
+  /** Frais de livraison facturés aux clients — 100 % agence. */
   clientDeliveryFees: number;
-  /** TOUS les frais de livraison / restitution — 100 % CAR SALAM. */
+  /** TOUS les frais de livraison / restitution — 100 % agence. */
   deliveryFees: number;
   commissionPending: number;
   consignmentGross: number;
@@ -261,7 +261,7 @@ export interface CommissionBreakdown {
   commission: number;
   /** Livraison à charge du propriétaire (locations >= 10 jours). */
   ownerDelivery: number;
-  /** Livraison facturée au client (locations < 10 jours) — 100 % CAR SALAM. */
+  /** Livraison facturée au client (locations < 10 jours) — 100 % agence. */
   clientDelivery: number;
   /** Base réellement commissionnée = base − frais de livraison payés par le client. */
   commissionable: number;
@@ -286,7 +286,7 @@ export const commissionBreakdown = (
   const commission = reservationCommission(reservation, owner);
   const ownerDelivery = ownerDeliveryFee(reservation);
   // Frais réglés par le client : ils sont dans `base` (facturés) mais reviennent
-  // intégralement à CAR SALAM — ils ne sont donc pas reversés au propriétaire.
+  // intégralement à l'agence — ils ne sont donc pas reversés au propriétaire.
   const clientDelivery = clientDeliveryFee(reservation);
   const locked = reservation.commissionAmount != null && reservation.commissionAmount > 0;
 
@@ -309,7 +309,7 @@ export const commissionBreakdown = (
  * sur toute la période (locations terminées + en cours).
  *
  *  - Part agence  = commission + frais de livraison facturés au client
- *    (100 % CAR SALAM) + frais longue durée refacturés au propriétaire.
+ *    (100 % agence) + frais longue durée refacturés au propriétaire.
  *    Le forfait longue durée remplace l'ancienne « livraison à charge du
  *    propriétaire » (il ne faut pas compter les deux). Les dépenses du véhicule
  *    n'y touchent JAMAIS.
@@ -324,7 +324,7 @@ export interface ConsignmentSplit {
   gross: number;
   commission: number;
   ownerDelivery: number;
-  /** Frais de livraison / restitution facturés au client — 100 % CAR SALAM. */
+  /** Frais de livraison / restitution facturés au client — 100 % agence. */
   clientDelivery: number;
   /** Frais longue durée refacturés au propriétaire. */
   longFee: number;
@@ -357,7 +357,7 @@ export const computeConsignmentSplit = (
   // (règle propriétaire : « la livraison ne doit pas être ajoutée une deuxième
   // fois si le forfait par location est déjà comptabilisé »).
   // Frais de livraison / restitution facturés au client (< 10 jours) : ils sont
-  // compris dans le CA mais reviennent à 100 % à CAR SALAM (règle client).
+  // compris dans le CA mais reviennent à 100 % à l'agence (règle client).
   const clientDelivery = c.clientDeliveryFeesAll;
   const agencyPart = commission + clientDelivery + fee;
   const ownerGross = c.grossAll - commission - clientDelivery;

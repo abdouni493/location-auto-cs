@@ -1,8 +1,31 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Car, Language } from '../types';
 import { motion } from 'motion/react';
-import { Eye, EyeOff } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Pencil,
+  History,
+  Receipt,
+  FileBarChart,
+  Trash2,
+  Wrench,
+  CheckCircle2,
+  Fuel,
+  Settings2,
+  Users,
+  Palette,
+  Gauge,
+  CarFront,
+  Handshake,
+  Lock,
+  Phone,
+  User,
+  CalendarRange,
+  Coins,
+} from 'lucide-react';
 import { carUnitPrices, formatMoney, DEFAULT_EUR_RATE } from '../utils/currency';
+import { Badge, BadgeTone, Button, ActionIcon, ActionBar } from './ui';
 
 interface CarCardProps {
   car: Car;
@@ -24,6 +47,19 @@ interface CarCardProps {
   activeReservationInfo?: { clientName: string; departureDate: string; returnDate: string } | null;
 }
 
+// 4 statuts : disponible · reserve · louer · maintenance
+const STATUS: Record<string, { tone: BadgeTone; fr: string; ar: string; pulse?: boolean }> = {
+  disponible: { tone: 'success', fr: 'Disponible', ar: 'متاح' },
+  reserve: { tone: 'warning', fr: 'Réservé', ar: 'محجوز' },
+  louer: { tone: 'danger', fr: 'En location', ar: 'في الإيجار', pulse: true },
+  maintenance: { tone: 'neutral', fr: 'En maintenance', ar: 'في الصيانة' },
+};
+
+const shortDate = (d: string) => {
+  const date = new Date(d);
+  return isNaN(date.getTime()) ? '—' : date.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+};
+
 export const CarCard: React.FC<CarCardProps> = ({
   car,
   lang,
@@ -38,264 +74,226 @@ export const CarCard: React.FC<CarCardProps> = ({
   onEditCommission,
   activeReservationInfo,
 }) => {
-  // 4 statuts : disponible · reserve · louer · maintenance
-  const getStatusColor = (status?: string) => {
-    switch(status) {
-      case 'louer':       return 'bg-red-100 text-red-800 border-red-300';
-      case 'reserve':     return 'bg-amber-100 text-amber-800 border-amber-300';
-      case 'maintenance': return 'bg-gray-100 text-gray-700 border-gray-300';
-      case 'disponible':
-      default:            return 'bg-green-100 text-green-800 border-green-300';
-    }
-  };
+  const T = (fr: string, ar: string) => (lang === 'ar' ? ar : fr);
+  const [imgFailed, setImgFailed] = useState(false);
 
-  const getStatusLabel = (status?: string) => {
-    switch(status) {
-      case 'louer':       return lang === 'fr' ? 'En Location'      : 'في الإيجار';
-      case 'reserve':     return lang === 'fr' ? 'Réservé'          : 'محجوز';
-      case 'maintenance': return lang === 'fr' ? 'En Maintenance'   : 'في الصيانة';
-      case 'disponible':
-      default:            return lang === 'fr' ? 'Disponible'       : 'متاح';
-    }
-  };
-
+  const status = STATUS[car.status || 'disponible'] || STATUS.disponible;
   const isMaintenance = car.status === 'maintenance';
   const isHidden = car.isHiddenFromSite === true;
   const isConsignment = car.ownershipType === 'consignment';
   const owner = car.ownerInfo;
-  const hasAdminActions = !!(onViewDetails || onEdit || onHistory || onExpenses || onReports || onDelete);
+  const cover = car.images?.find(Boolean);
+  const showImage = !!cover && !imgFailed;
+
+  const eur = formatMoney(carUnitPrices(car, 'EUR', DEFAULT_EUR_RATE).day, 'EUR');
+  const specs = [
+    { icon: Fuel, v: car.energy },
+    { icon: Settings2, v: car.transmission },
+    { icon: Users, v: `${car.seats || 0} ${T('places', 'مقاعد')}` },
+    { icon: Palette, v: car.color || '—' },
+  ];
+
+  const hasSecondary = !!(onHistory || onExpenses || onReports || onStatusChange || onDelete);
 
   return (
-    <motion.div
+    <motion.article
       layout
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: isHidden ? 0.6 : 1, scale: isHidden ? 0.98 : 1 }}
+      initial={{ opacity: 0, y: 14, scale: 0.98 }}
+      animate={{ opacity: isHidden ? 0.7 : 1, y: 0, scale: 1 }}
       transition={{ duration: 0.3 }}
-      className="glass-card overflow-hidden bg-white flex flex-col group"
+      className="ds-card group overflow-hidden h-full"
     >
-      <div className="relative h-48 overflow-hidden">
-        <img
-          src={car.images[0] || 'https://picsum.photos/seed/car/400/300'}
-          alt={`${car.brand} ${car.model}`}
-          className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-110 ${isHidden ? 'grayscale' : ''}`}
-          referrerPolicy="no-referrer"
-        />
-        <div className="absolute top-2 right-2 bg-saas-primary-start/80 text-white text-[10px] font-bold px-2 py-1 rounded-lg backdrop-blur-sm shadow-lg">
-          {car.year}
-        </div>
-        {isHidden && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="absolute top-2 left-2 flex items-center gap-1.5 bg-slate-800/85 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg backdrop-blur-sm shadow-lg"
-          >
-            <EyeOff size={12} />
-            {lang === 'fr' ? 'Masqué' : 'مخفي'}
-          </motion.div>
+      {/* ── Visuel ── */}
+      <div className="relative aspect-[16/10] overflow-hidden bg-saas-bg">
+        {showImage ? (
+          <img
+            src={cover}
+            alt={`${car.brand} ${car.model}`}
+            loading="lazy"
+            onError={() => setImgFailed(true)}
+            className={`h-full w-full object-cover transition-transform duration-700 group-hover:scale-105 ${isHidden ? 'grayscale' : ''}`}
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_30%_20%,color-mix(in_srgb,var(--color-saas-primary-via)_18%,transparent),transparent_60%)]">
+            <CarFront size={44} strokeWidth={1.25} className="text-saas-text-muted/60" />
+            <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-saas-text-muted/70">
+              {T('Aucune photo', 'لا توجد صورة')}
+            </span>
+          </div>
         )}
-      </div>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/60 to-transparent" />
 
-      <div className="p-5 flex-1 flex flex-col gap-4">
-        <div>
-          <h3 className="text-lg font-black text-saas-text-main uppercase tracking-tighter">
-            {car.brand} {car.model}
-          </h3>
-          <p className="text-[10px] text-saas-primary-via font-bold uppercase tracking-widest">{car.registration}</p>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 text-[10px] font-bold text-saas-text-muted uppercase tracking-tight">
-          <div className="flex items-center gap-1.5">
-            <span className="text-saas-primary-via">⛽</span> {car.energy}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-saas-primary-via">⚙️</span> {car.transmission}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-saas-primary-via">👥</span> {car.seats} Places
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-saas-primary-via">🎨</span> {car.color}
-          </div>
-        </div>
-
-        {/* Status Badge */}
-        <div className="flex flex-col gap-2 pt-2">
-          <div className="flex items-center justify-between">
-            <div className={`text-[9px] font-bold px-3 py-1.5 rounded-lg border ${getStatusColor(car.status)}`}>
-              {getStatusLabel(car.status)}
-            </div>
-            {/* Bouton maintenance uniquement (pas de toggle disponible ↔ louer) */}
-            {onStatusChange && (
-              <button
-                onClick={() => onStatusChange(car.id, isMaintenance ? 'disponible' : 'maintenance')}
-                className={`text-[9px] font-bold px-2 py-1 rounded-lg transition-colors ${
-                  isMaintenance
-                    ? 'bg-green-100 hover:bg-green-200 text-green-700'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                }`}
-                title={isMaintenance
-                  ? (lang === 'fr' ? 'Fin de maintenance' : 'إنهاء الصيانة')
-                  : (lang === 'fr' ? 'Mettre en maintenance' : 'وضع في الصيانة')}
-              >
-                {isMaintenance
-                  ? (lang === 'fr' ? '✓ Fin maintenance' : '✓ إنهاء الصيانة')
-                  : (lang === 'fr' ? '🔧 Maintenance' : '🔧 صيانة')}
-              </button>
-            )}
-          </div>
-
-          {/* Infos client quand louer / reserve */}
-          {activeReservationInfo && (car.status === 'louer' || car.status === 'reserve') && (
-            <div className="text-[9px] text-saas-text-muted bg-saas-bg rounded-lg px-2 py-1.5 border border-saas-border">
-              <span className="font-bold text-saas-text-main">{activeReservationInfo.clientName}</span>
-              {' · '}
-              {new Date(activeReservationInfo.departureDate).toLocaleDateString('fr-FR', { day:'2-digit', month:'short' })}
-              {' → '}
-              {new Date(activeReservationInfo.returnDate).toLocaleDateString('fr-FR', { day:'2-digit', month:'short' })}
-            </div>
+        <div className="absolute top-2.5 start-2.5 flex flex-wrap items-center gap-1.5">
+          <Badge tone={status.tone} pulse={status.pulse} className="backdrop-blur-md">
+            {T(status.fr, status.ar)}
+          </Badge>
+          {isHidden && (
+            <Badge tone="neutral" icon={EyeOff} className="backdrop-blur-md">
+              {T('Masqué', 'مخفي')}
+            </Badge>
           )}
         </div>
+        <span className="absolute top-2.5 end-2.5 rounded-lg bg-black/55 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-md ds-num">
+          {car.year}
+        </span>
+        {isConsignment && (
+          <span className="absolute bottom-2.5 start-2.5 inline-flex items-center gap-1.5 rounded-lg bg-black/55 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-300 backdrop-blur-md">
+            <Handshake size={12} /> {T('Conciergerie', 'بالوكالة')}
+          </span>
+        )}
+        <span className="absolute bottom-2.5 end-2.5 inline-flex items-center gap-1 text-[10px] font-semibold text-white/85 ds-num">
+          <Gauge size={12} /> {(car.mileage || 0).toLocaleString('fr-FR')} km
+        </span>
+      </div>
+
+      {/* ── Fiche ── */}
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        <div className="min-w-0">
+          <h3 className="truncate font-display text-[17px] font-bold leading-tight text-saas-text-main">
+            {car.brand} <span className="text-saas-primary-via">{car.model}</span>
+          </h3>
+          <p className="mt-0.5 truncate text-[11px] font-semibold tracking-wider text-saas-text-muted ds-num" dir="ltr">
+            {car.registration || T('Sans immatriculation', 'بدون ترقيم')}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {specs.map((s, i) => (
+            <span key={i} className="flex min-w-0 items-center gap-1.5 text-[12px] text-saas-text-muted">
+              <s.icon size={13} className="shrink-0 text-saas-primary-via" />
+              <span className="truncate">{s.v}</span>
+            </span>
+          ))}
+        </div>
+
+        {/* Réservation en cours (louer / reserve) */}
+        {activeReservationInfo && (car.status === 'louer' || car.status === 'reserve') && (
+          <div className="ds-well flex items-center gap-2.5 px-3 py-2">
+            <CalendarRange size={15} className="shrink-0 text-saas-primary-via" />
+            <div className="min-w-0 text-[11px] leading-tight">
+              <p className="truncate font-bold text-saas-text-main">{activeReservationInfo.clientName}</p>
+              <p className="text-saas-text-muted ds-num">
+                {shortDate(activeReservationInfo.departureDate)} → {shortDate(activeReservationInfo.returnDate)}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Bloc conciergerie — données PRIVÉES, jamais rendues sur le site public */}
         {isConsignment && (
-          <div className="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-3 space-y-1.5">
+          <div className="ds-well space-y-2 px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                🔒 {lang === 'fr' ? '🤝 Conciergerie' : '🤝 بالوكالة'}
+              <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">
+                <Lock size={11} /> {T('Propriétaire', 'المالك')}
               </span>
               {owner?.internalRef && (
-                <span className="text-[9px] font-black text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded-md" dir="ltr">
-                  {lang === 'fr' ? 'Réf' : 'مرجع'} : {owner.internalRef}
+                <span className="rounded-md bg-saas-surface px-1.5 py-0.5 text-[10px] font-bold text-saas-text-main ds-num" dir="ltr">
+                  {owner.internalRef}
                 </span>
               )}
             </div>
-
-            {owner && (
-              <div className="space-y-1 text-[10px] font-bold text-amber-900/90">
-                <p>👤 {owner.ownerName}</p>
-                {owner.ownerPhone && <p dir="ltr" className="text-start">📞 {owner.ownerPhone}</p>}
-                <p>
-                  💰 {owner.commissionValue.toLocaleString()} {owner.commissionType === 'percentage' ? '%' : 'DA'}
+            {owner ? (
+              <div className="space-y-1 text-[12px]">
+                <p className="flex items-center gap-1.5 truncate font-semibold text-saas-text-main">
+                  <User size={12} className="shrink-0 text-saas-text-muted" /> {owner.ownerName || '—'}
+                </p>
+                {owner.ownerPhone && (
+                  <p className="flex items-center gap-1.5 text-saas-text-muted" dir="ltr">
+                    <Phone size={12} className="shrink-0" /> {owner.ownerPhone}
+                  </p>
+                )}
+                <p className="flex items-center gap-1.5 text-saas-text-muted">
+                  <Coins size={12} className="shrink-0" />
+                  <span className="font-semibold text-saas-text-main ds-num">
+                    {(owner.commissionValue || 0).toLocaleString('fr-FR')}{' '}
+                    {owner.commissionType === 'percentage' ? '%' : owner.commissionType === 'per_day' ? T('DA / jour', 'دج / يوم') : 'DA'}
+                  </span>
+                  {T('de commission', 'عمولة')}
                 </p>
               </div>
+            ) : (
+              <p className="text-[11px] text-saas-text-muted">{T('Propriétaire non renseigné', 'المالك غير محدد')}</p>
             )}
-
             {onEditCommission && (
-              <button
-                onClick={() => onEditCommission(car)}
-                className="w-full mt-1 py-2 rounded-lg bg-amber-200/70 hover:bg-amber-300/70 text-amber-900 text-[9px] font-black uppercase tracking-wider transition-colors"
-              >
-                {lang === 'fr' ? '💰 Modifier commission' : '💰 تعديل العمولة'}
-              </button>
+              <Button size="xs" variant="outline" icon={Coins} block onClick={() => onEditCommission(car)}>
+                {T('Modifier la commission', 'تعديل العمولة')}
+              </Button>
             )}
           </div>
         )}
 
-        <div className="pt-3 border-t border-saas-border flex items-end justify-between">
-          <div>
-            <div className="text-saas-primary-via font-black text-lg tracking-tighter">
-              {car.priceDay.toLocaleString()} <span className="text-[9px] text-saas-text-muted uppercase">DZD / JOUR</span>
-            </div>
-            <div
-              className="text-amber-700 font-black text-xs tracking-tight mt-0.5"
-              title={car.priceDayEur === undefined ? `Converti au taux de ${DEFAULT_EUR_RATE} DA/€` : 'Tarif en euros défini pour ce véhicule'}
+        {/* Tarifs */}
+        <div className="mt-auto flex items-end justify-between gap-3 border-t border-saas-border pt-3">
+          <div className="min-w-0">
+            <p className="font-display text-xl font-bold leading-none text-saas-text-main ds-num">
+              {(car.priceDay || 0).toLocaleString('fr-FR')}
+              <span className="ms-1 text-[11px] font-semibold text-saas-text-muted">{T('DA / jour', 'دج / يوم')}</span>
+            </p>
+            <p
+              className="mt-1 text-[11px] font-semibold text-saas-text-muted ds-num"
+              title={car.priceDayEur === undefined
+                ? T(`Converti au taux de ${DEFAULT_EUR_RATE} DA/€`, `محوّل بسعر ${DEFAULT_EUR_RATE} دج/€`)
+                : T('Tarif en euros défini pour ce véhicule', 'سعر باليورو محدد لهذه المركبة')}
             >
-              {car.priceDayEur === undefined && '≈ '}
-              {formatMoney(carUnitPrices(car, 'EUR', DEFAULT_EUR_RATE).day, 'EUR')}
-              <span className="text-[9px] text-saas-text-muted uppercase ms-1">/ JOUR</span>
+              {car.priceDayEur === undefined && '≈ '}{eur} {T('/ jour', '/ يوم')}
+            </p>
+          </div>
+          {car.deposit ? (
+            <div className="text-end">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Caution', 'الكفالة')}</p>
+              <p className="text-[12px] font-semibold text-saas-text-main ds-num">{car.deposit.toLocaleString('fr-FR')} DA</p>
             </div>
-          </div>
-          <div className="text-[9px] text-saas-text-muted font-bold uppercase tracking-widest">
-            {car.mileage.toLocaleString()} KM
-          </div>
+          ) : null}
         </div>
 
         {/* Toggle visibilité site (interface Offres) */}
         {onToggleVisibility && (
-          <motion.button
-            whileTap={{ scale: 0.97 }}
+          <Button
+            size="sm"
+            variant={isHidden ? 'success' : 'secondary'}
+            icon={isHidden ? Eye : EyeOff}
+            block
             onClick={() => onToggleVisibility(car)}
-            className={`w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 border ${
-              isHidden
-                ? 'bg-green-50 hover:bg-green-100 text-green-700 border-green-200'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-saas-border'
-            }`}
-            title={isHidden
-              ? (lang === 'fr' ? 'Afficher sur le site' : 'إظهار على الموقع')
-              : (lang === 'fr' ? 'Masquer du site' : 'إخفاء من الموقع')}
           >
-            {isHidden ? <Eye size={14} /> : <EyeOff size={14} />}
-            {isHidden
-              ? (lang === 'fr' ? 'Afficher sur le site' : 'إظهار على الموقع')
-              : (lang === 'fr' ? 'Masquer du site' : 'إخفاء من الموقع')}
-          </motion.button>
+            {isHidden ? T('Afficher sur le site', 'إظهار على الموقع') : T('Masquer du site', 'إخفاء من الموقع')}
+          </Button>
         )}
 
-        {hasAdminActions && (
-        <div className="grid grid-cols-3 gap-2 pt-1">
-          {onViewDetails && (
-          <button
-            onClick={() => onViewDetails(car)}
-            className="p-2.5 rounded-xl bg-saas-bg hover:bg-saas-secondary-start/10 text-saas-text-muted transition-all hover:scale-105 flex flex-col items-center gap-1 border border-saas-border hover:border-saas-secondary-start/20"
-            title="Détails"
-          >
-            <span className="text-lg">👁️</span>
-            <span className="text-[8px] uppercase font-bold">Détails</span>
-          </button>
-          )}
-          {onEdit && (
-          <button
-            onClick={() => onEdit(car)}
-            className="p-2.5 rounded-xl bg-saas-bg hover:bg-saas-secondary-start/10 text-saas-text-muted transition-all hover:scale-105 flex flex-col items-center gap-1 border border-saas-border hover:border-saas-secondary-start/20"
-            title="Modifier"
-          >
-            <span className="text-lg">✏️</span>
-            <span className="text-[8px] uppercase font-bold">Edit</span>
-          </button>
-          )}
-          {onHistory && (
-          <button
-            onClick={() => onHistory(car)}
-            className="p-2.5 rounded-xl bg-saas-bg hover:bg-saas-secondary-start/10 text-saas-text-muted transition-all hover:scale-105 flex flex-col items-center gap-1 border border-saas-border hover:border-saas-secondary-start/20"
-            title="Historique"
-          >
-            <span className="text-lg">📜</span>
-            <span className="text-[8px] uppercase font-bold">History</span>
-          </button>
-          )}
-          {onExpenses && (
-          <button
-            onClick={() => onExpenses(car)}
-            className="p-2.5 rounded-xl bg-saas-bg hover:bg-saas-success-start/10 text-saas-text-muted transition-all hover:scale-105 flex flex-col items-center gap-1 border border-saas-border hover:border-saas-success-start/20"
-            title="Dépenses"
-          >
-            <span className="text-lg">📉</span>
-            <span className="text-[8px] uppercase font-bold text-saas-success-start">Expences</span>
-          </button>
-          )}
-          {onReports && (
-          <button
-            onClick={() => onReports(car)}
-            className="p-2.5 rounded-xl bg-saas-bg hover:bg-saas-warning-start/10 text-saas-text-muted transition-all hover:scale-105 flex flex-col items-center gap-1 border border-saas-border hover:border-saas-warning-start/20"
-            title="Rapports"
-          >
-            <span className="text-lg">📄</span>
-            <span className="text-[8px] uppercase font-bold text-saas-warning-start">Reports</span>
-          </button>
-          )}
-          {onDelete && (
-          <button
-            onClick={() => onDelete(car.id)}
-            className="p-2.5 rounded-xl bg-saas-danger-start/5 hover:bg-saas-danger-start hover:text-white text-saas-danger-start transition-all hover:scale-105 flex flex-col items-center gap-1 border border-saas-danger-start/10"
-            title="Supprimer"
-          >
-            <span className="text-lg">🗑️</span>
-            <span className="text-[8px] uppercase font-bold">Delete</span>
-          </button>
-          )}
-        </div>
+        {(onViewDetails || onEdit) && (
+          <div className="flex gap-2">
+            {onViewDetails && (
+              <Button size="sm" variant="secondary" icon={Eye} className="flex-1" onClick={() => onViewDetails(car)}>
+                {T('Détails', 'التفاصيل')}
+              </Button>
+            )}
+            {onEdit && (
+              <Button size="sm" variant="outline" icon={Pencil} className="flex-1" onClick={() => onEdit(car)}>
+                {T('Modifier', 'تعديل')}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {hasSecondary && (
+          <ActionBar className="justify-between">
+            <div className="flex items-center gap-1.5">
+              {onHistory && <ActionIcon icon={History} tone="view" label={T('Historique', 'السجل')} onClick={() => onHistory(car)} />}
+              {onExpenses && <ActionIcon icon={Receipt} tone="money" label={T('Dépenses', 'المصاريف')} onClick={() => onExpenses(car)} />}
+              {onReports && <ActionIcon icon={FileBarChart} tone="print" label={T('Rapport', 'التقرير')} onClick={() => onReports(car)} />}
+              {onStatusChange && (
+                <ActionIcon
+                  icon={isMaintenance ? CheckCircle2 : Wrench}
+                  tone={isMaintenance ? 'invoice' : 'edit'}
+                  label={isMaintenance ? T('Fin de maintenance', 'إنهاء الصيانة') : T('Mettre en maintenance', 'وضع في الصيانة')}
+                  onClick={() => onStatusChange(car.id, isMaintenance ? 'disponible' : 'maintenance')}
+                />
+              )}
+            </div>
+            {onDelete && <ActionIcon icon={Trash2} tone="delete" label={T('Supprimer', 'حذف')} onClick={() => onDelete(car.id)} />}
+          </ActionBar>
         )}
       </div>
-    </motion.div>
+    </motion.article>
   );
 };

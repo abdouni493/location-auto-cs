@@ -10,6 +10,7 @@ import { DatabaseService } from '../services/DatabaseService';
 import { ReservationsService } from '../services/ReservationsService';
 import { uploadInspectionImage } from '../services/uploadInspectionImage';
 import { SUPABASE_URL } from '../supabase';
+import { inspectionCategory } from '../utils/inspectionCategory';
 
 interface EditReservationFormProps {
   lang: Language;
@@ -309,7 +310,7 @@ export const EditReservationForm: React.FC<EditReservationFormProps> = ({ lang, 
       // ne sont donc pas facturés au client.
       const deliveryFee = formData.step6?.deliveryFee || 0;
       // Frais de livraison d'agence (aller / retour), eux aussi acquis à 100 % à
-      // CAR SALAM mais facturés au client seulement en dessous du seuil.
+      // l'agence mais facturés au client seulement en dessous du seuil.
       const agencyDeliveryFee = deliverySelectionTotal(formData.step6?.agencyDelivery);
       const ownerPaysDelivery = getDeliveryFeePayer(newTotalDays) === 'owner';
       const clientDeliveryFee = ownerPaysDelivery ? 0 : deliveryFee + agencyDeliveryFee;
@@ -1118,7 +1119,7 @@ const EditStep3DepartureInspection: React.FC<{
           const merged: InspectionItem[] = checklist.map((item: any) => ({
             id: item.id,
             name: item.item_name,
-            category: item.category === 'securite' ? 'security' : item.category === 'equipements' ? 'equipment' : item.category === 'confort' ? 'comfort' : 'cleanliness',
+            category: inspectionCategory(item.category),
             checked: !!(respMap[item.id] && respMap[item.id].status),
             note: respMap[item.id]?.note || ''
           }));

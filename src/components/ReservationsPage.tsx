@@ -11,6 +11,7 @@ import { DatabaseService } from '../services/DatabaseService';
 import { ReservationDetailsView } from './ReservationDetailsView';
 import { EditReservationForm } from './EditReservationForm';
 import { PersonalizationModal } from './PlannerPage';
+import { printHTMLDocument } from '../utils/printDocument';
 import { SendContractModal } from './SendContractModal';
 import {
   PageHeader, StatTile, StatRow, Toolbar, Card, CardGrid, GridItem,
@@ -233,12 +234,26 @@ export const ReservationsPage: React.FC<ReservationsPageProps> = ({ lang, isAuth
   // ─────────────────────────────────────────────────────────────────────────
   if (currentView === 'details' && selectedReservation) {
     return (
-      <ReservationDetailsView
-        lang={lang}
-        reservation={selectedReservation}
-        onBack={handleBack}
-        onUpdate={handleUpdate}
-      />
+      <>
+        <ReservationDetailsView
+          lang={lang}
+          reservation={selectedReservation}
+          onBack={handleBack}
+          onUpdate={handleUpdate}
+          onPrint={(type) => setShowPersonalization({ reservation: selectedReservation, type })}
+        />
+        <AnimatePresence>
+          {showPersonalization && (
+            <PersonalizationModal
+              lang={lang}
+              reservation={showPersonalization.reservation}
+              type={showPersonalization.type}
+              onClose={() => setShowPersonalization(null)}
+              onPrint={(content) => printHTMLDocument(content)}
+            />
+          )}
+        </AnimatePresence>
+      </>
     );
   }
 
@@ -641,14 +656,8 @@ export const ReservationsPage: React.FC<ReservationsPageProps> = ({ lang, isAuth
             reservation={showPersonalization.reservation}
             type={showPersonalization.type}
             onClose={() => setShowPersonalization(null)}
-            onPrint={(content) => {
-              const win = window.open('', '', 'height=600,width=800');
-              if (win) {
-                win.document.write(content);
-                win.document.close();
-                win.print();
-              }
-            }}
+            // Attend le chargement des images (logo, photo) avant d'imprimer.
+            onPrint={(content) => printHTMLDocument(content)}
           />
         )}
       </AnimatePresence>

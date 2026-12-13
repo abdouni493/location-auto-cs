@@ -422,7 +422,7 @@ create index if not exists idx_payments_res on public.payments(reservation_id);
 
 create table if not exists public.inspection_checklist_items (
   id            uuid primary key default gen_random_uuid(),
-  category      text,                  -- security | equipment | comfort | cleanliness
+  category      text,                  -- securite | equipements | confort
   item_name     text not null,
   display_order int default 0,
   created_at    timestamptz not null default now()
@@ -551,9 +551,12 @@ create table if not exists public.document_templates (
   name          text,
   template      jsonb not null default '{}'::jsonb,
   is_default    boolean not null default false,
+  has_conditions boolean not null default false,
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
+-- Bases créées avant l'ajout de la colonne (TemplateService l'écrit).
+alter table public.document_templates add column if not exists has_conditions boolean not null default false;
 
 insert into public.website_settings (id) values ('00000000-0000-0000-0000-000000000001')
 on conflict do nothing;
@@ -1180,9 +1183,13 @@ create trigger trg_reservations_long_duration_fee
 create or replace function public.sync_agency_settings_branding()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  -- Supabase charge l'extension `safeupdate` pour les requêtes de l'API :
+  -- tout UPDATE/DELETE sans clause WHERE y est refusé (« UPDATE requires a
+  -- WHERE clause », code 21000) — y compris dans un trigger. D'où le WHERE.
   update public.agency_settings
      set agency_name = new.name, slogan = new.description, address = new.address,
-         phone = new.phone, logo = new.logo, updated_at = now();
+         phone = new.phone, logo = new.logo, updated_at = now()
+   where id is not null;
   if not found then
     insert into public.agency_settings (id, agency_name, slogan, address, phone, logo, updated_at)
     values ('00000000-0000-0000-0000-000000000001', new.name, new.description,
@@ -1646,20 +1653,32 @@ end $$;
 -- ============================================================================
 insert into public.inspection_checklist_items (category, item_name, display_order)
 select * from (values
-  ('security',    'Roue de secours',        1),
-  ('security',    'Cric',                   2),
-  ('security',    'Triangle de signalisation', 3),
-  ('security',    'Gilet de sécurité',      4),
-  ('security',    'Extincteur',             5),
-  ('equipment',   'Carte grise',            6),
-  ('equipment',   'Assurance',              7),
-  ('equipment',   'Autoradio',              8),
-  ('comfort',     'Climatisation',          9),
-  ('comfort',     'Tapis',                 10),
-  ('cleanliness', 'Intérieur propre',      11),
-  ('cleanliness', 'Extérieur propre',      12)
+  ('securite',    'Roue de secours',        1),
+  ('securite',    'Cric',                   2),
+  ('securite',    'Triangle de signalisation', 3),
+  ('securite',    'Gilet de sécurité',      4),
+  ('securite',    'Extincteur',             5),
+  ('equipements', 'Carte grise',            6),
+  ('equipements', 'Assurance',              7),
+  ('equipements', 'Autoradio',              8),
+  ('confort',     'Climatisation',          9),
+  ('confort',     'Tapis',                 10),
+  ('confort',     'Intérieur propre',      11),
+  ('confort',     'Extérieur propre',      12)
 ) v(category, item_name, display_order)
 where not exists (select 1 from public.inspection_checklist_items);
+
+-- L'application groupe la check-list sous des clés françaises (securite,
+-- equipements, confort). Une version précédente de ce script semait des clés
+-- anglaises : l'étape « Inspection départ » s'affichait alors vide.
+update public.inspection_checklist_items
+   set category = case category
+                    when 'security'    then 'securite'
+                    when 'equipment'   then 'equipements'
+                    when 'comfort'     then 'confort'
+                    when 'cleanliness' then 'confort'
+                  end
+ where category in ('security', 'equipment', 'comfort', 'cleanliness');
 
 insert into public.website_contacts (phone)
 select '' where not exists (select 1 from public.website_contacts);

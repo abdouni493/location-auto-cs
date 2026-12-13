@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react';
  * Deux logos coexistent dans `website_settings` (cf. migration
  * 20260712_website_navbar_logo.sql) :
  *
- *   • `logo`        — le wordmark « CAR SALAM », sur fond NOIR OPAQUE, ratio 3:2.
+ *   • `logo`        — le wordmark de l'agence, sur fond NOIR OPAQUE, ratio 3:2.
  *                     Il part tel quel dans les documents imprimés.
  *   • `navbar_logo` — l'écusson « CS », sur fond TRANSPARENT, encre quasi carrée.
  *

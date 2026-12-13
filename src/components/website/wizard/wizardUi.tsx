@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Language } from '../../../types';
 
-// ─── Palette "Car Salam — noir & rouge sang" (voir design-system/car_salam/MASTER.md) ──
+// ─── Palette "noir & rouge sang" (voir design-system/car_salam/MASTER.md) ──
 // `accent` est le rouge de TEXTE (AA en petit corps sur le noir) ;
 // `gold` (nom historique) est le rouge de REMPLISSAGE des aplats et dégradés.
 export const C = {

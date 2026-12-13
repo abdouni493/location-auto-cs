@@ -1,16 +1,16 @@
 /**
- * Règle des frais de livraison / restitution — CAR SALAM.
+ * Règle des frais de livraison / restitution de l'agence.
  *
  * RÈGLE CLIENT (décembre 2026) :
- *  - Livraison à Alger             → 100 % des frais reviennent à CAR SALAM ;
- *  - Livraison inter-wilayas       → 100 % des frais reviennent à CAR SALAM ;
+ *  - Livraison à Alger             → 100 % des frais reviennent à l'agence ;
+ *  - Livraison inter-wilayas       → 100 % des frais reviennent à l'agence ;
  *  - Location de MOINS de 10 jours → les frais sont facturés au CLIENT ;
  *  - Location de 10 jours ou PLUS  → les frais sont pris en charge par le
  *    PROPRIÉTAIRE du véhicule (ils ne sont pas facturés au client, ils sont
  *    déduits de son reversement).
  *
  * Quel que soit le lieu de livraison ou la durée, les frais de livraison ET de
- * restitution sont conservés INTÉGRALEMENT par CAR SALAM : ils n'entrent donc
+ * restitution sont conservés INTÉGRALEMENT par l'agence : ils n'entrent donc
  * jamais dans la base de commission d'un véhicule en conciergerie (cf.
  * `utils/consignmentMath`).
  *
@@ -28,7 +28,7 @@ export const DELIVERY_DEFAULT_FEE_DZD = 300;
  *  - moins de 10 jours      → facturée au client (s'ajoute au total) ;
  *  - 10 jours ou plus       → à la charge du propriétaire du véhicule (non
  *    facturée au client, déduite de son reversement).
- * Dans les deux cas, le montant reste acquis à CAR SALAM.
+ * Dans les deux cas, le montant reste acquis à l'agence.
  */
 export const AIRPORT_DELIVERY_FEE_DZD = 3000;
 
@@ -72,7 +72,7 @@ export interface DeliveryFeeSplit {
   vehicleFee: number;
   /** Frais d'agence aller + retour (lignes de services, catégorie `livraison`). */
   agencyFees: number;
-  /** Total des frais de livraison + restitution — 100 % acquis à CAR SALAM. */
+  /** Total des frais de livraison + restitution — 100 % acquis à l'agence. */
   total: number;
   /** Qui règle ces frais : le client (< seuil) ou le propriétaire (>= seuil). */
   payer: DeliveryFeePayer;

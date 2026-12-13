@@ -1,6 +1,9 @@
 import { supabase } from '../supabase';
 import { ReservationDetails, VehicleInspection, Payment, ProtectionAssurance } from '../types';
 import { eurOrUndefined } from '../utils/currency';
+import { inspectionCategory } from '../utils/inspectionCategory';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Une réservation dont le véhicule ou le client a été supprimé arrive avec une
@@ -237,6 +240,8 @@ export class ReservationsService {
     remainingPayment: number;
     notes?: string;
     status?: string;
+    /** Le total inclut la TVA (le montant se déduit du total, il n'est pas stocké). */
+    tvaApplied?: boolean;
     cautionAmountDzd?: number;
     cautionCurrency?: 'DZD' | 'EUR';
     euroRate?: number;
@@ -286,6 +291,7 @@ export class ReservationsService {
         remaining_payment: data.remainingPayment,
         status: data.status || 'pending',
         notes: data.notes,
+        tva_applied: data.tvaApplied || false,
         caution_amount_dzd: data.cautionAmountDzd || data.deposit,
         caution_currency: data.cautionCurrency || 'DZD',
         euro_rate: data.euroRate || 145,
@@ -317,9 +323,8 @@ export class ReservationsService {
     try {
       // This is a helper to ensure the column exists
       // In production, this should be run as a migration
-      const { error } = await supabase.rpc('exec', {
-        sql: 'ALTER TABLE reservations ADD COLUMN IF NOT EXISTS caution_amount_dzd NUMERIC'
-      }).catch(() => ({ error: null })); // Silently fail if column already exists
+      // La colonne `caution_amount_dzd` est créée par supabase_full_setup.sql :
+      // aucun appel réseau (l'ancien rpc('exec') n'existe pas côté Supabase).
     } catch (e) {
       // Silently fail - column might already exist
     }
@@ -535,9 +540,7 @@ export class ReservationsService {
             responseId: resp.id,
             name: resp.checklist_item?.item_name || '',
             checked: resp.status,
-            category: resp.checklist_item?.category === 'securite' ? 'security' :
-                     resp.checklist_item?.category === 'equipements' ? 'equipment' :
-                     resp.checklist_item?.category === 'confort' ? 'comfort' : 'cleanliness'
+            category: inspectionCategory(resp.checklist_item?.category)
           })),
           notes: latest.notes,
           createdAt: latest.created_at,
@@ -568,9 +571,7 @@ export class ReservationsService {
             responseId: resp.id,
             name: resp.checklist_item?.item_name || '',
             checked: resp.status,
-            category: resp.checklist_item?.category === 'securite' ? 'security' :
-                     resp.checklist_item?.category === 'equipements' ? 'equipment' :
-                     resp.checklist_item?.category === 'confort' ? 'comfort' : 'cleanliness'
+            category: inspectionCategory(resp.checklist_item?.category)
           })),
           notes: latest.notes,
           createdAt: latest.created_at,
@@ -766,9 +767,7 @@ export class ReservationsService {
             responseId: resp.id,
             name: resp.checklist_item?.item_name || '',
             checked: resp.status,
-            category: resp.checklist_item?.category === 'securite' ? 'security' :
-                     resp.checklist_item?.category === 'equipements' ? 'equipment' :
-                     resp.checklist_item?.category === 'confort' ? 'comfort' : 'cleanliness'
+            category: inspectionCategory(resp.checklist_item?.category)
           })),
           notes: latest.notes,
           createdAt: latest.created_at,
@@ -800,9 +799,7 @@ export class ReservationsService {
             responseId: resp.id,
             name: resp.checklist_item?.item_name || '',
             checked: resp.status,
-            category: resp.checklist_item?.category === 'securite' ? 'security' :
-                     resp.checklist_item?.category === 'equipements' ? 'equipment' :
-                     resp.checklist_item?.category === 'confort' ? 'comfort' : 'cleanliness'
+            category: inspectionCategory(resp.checklist_item?.category)
           })),
           notes: latest.notes,
           createdAt: latest.created_at,
@@ -949,23 +946,45 @@ export class ReservationsService {
     // First activate the reservation
     await this.activateReservation(data.reservationId);
 
-    // Check if departure inspection already exists for this reservation
-    try {
-      const { data: existingInspection, error } = await supabase
-        .from('vehicle_inspections')
-        .select('id')
-        .eq('reservation_id', data.reservationId)
-        .eq('type', 'departure')
-        .single();
+    // Inspection de départ déjà saisie à la création (étape 3) : on la met à
+    // jour avec ce qui vient d'être constaté plutôt que d'en créer une seconde
+    // (contrainte unique reservation_id + type).
+    const { data: existingInspection } = await supabase
+      .from('vehicle_inspections')
+      .select('id')
+      .eq('reservation_id', data.reservationId)
+      .eq('type', 'departure')
+      .maybeSingle();
 
-      if (existingInspection) {
-        // Inspection already exists, skip creation to avoid 409 conflict
-        console.log('Departure inspection already exists for this reservation');
-        return;
+    if (existingInspection) {
+      const patch: Record<string, unknown> = {};
+      if (Number.isFinite(data.mileage)) patch.mileage = data.mileage;
+      if (data.fuelLevel) patch.fuel_level = data.fuelLevel;
+      if (data.notes) patch.notes = data.notes;
+      if (Object.keys(patch).length > 0) {
+        const { error: inspError } = await supabase
+          .from('vehicle_inspections')
+          .update(patch)
+          .eq('id', existingInspection.id);
+        if (inspError) throw inspError;
       }
-    } catch (e) {
-      // No existing inspection, continue with creation
-      console.log('No existing departure inspection, creating new one');
+      if (Number.isFinite(data.mileage)) {
+        await supabase
+          .from('cars')
+          .update({ mileage: data.mileage, fuel_level: data.fuelLevel })
+          .eq('id', data.carId);
+      }
+      const items = (data.inspectionItems || []).filter((item: any) => UUID_RE.test(String(item?.id || '')));
+      if (items.length > 0) {
+        const { DatabaseService } = await import('./DatabaseService');
+        await DatabaseService.upsertInspectionResponses(items.map((item: any) => ({
+          inspection_id: existingInspection.id,
+          checklist_item_id: item.id,
+          status: !!item.checked,
+          note: item.note || null,
+        })));
+      }
+      return;
     }
 
     // Upload signature if provided
@@ -985,25 +1004,26 @@ export class ReservationsService {
         const response = await fetch(photoDataUrl);
         const blob = await response.blob();
         const file = new File([blob], `departure-photo-${data.reservationId}-${i}-${Date.now()}.jpg`, { type: 'image/jpeg' });
-        const url = await this.uploadInspectionImage(file, data.reservationId, 'departure');
+        const url = await this.uploadInspectionPhoto(file, data.reservationId, 'other');
         photoUrls.push(url);
       }
     }
 
-    // Update car mileage and fuel level
+    // Kilométrage + niveau de carburant au départ. (`energy` est le TYPE de
+    // carburant — Essence/Diesel — et ne doit jamais recevoir le niveau.)
     await supabase
       .from('cars')
-      .update({
-        mileage: data.mileage,
-        energy: data.fuelLevel === 'full' ? 'Plein' : 
-                data.fuelLevel === 'half' ? '1/2' :
-                data.fuelLevel === 'quarter' ? '1/4' :
-                data.fuelLevel === 'eighth' ? '1/8' : 'Vide'
-      })
+      .update({ mileage: data.mileage, fuel_level: data.fuelLevel })
       .eq('id', data.carId);
 
-    // Use agency ID from reservation, fall back to location if not provided
-    const agencyId = data.departureAgencyId || data.location || 'default-agency';
+    // Agence de départ de la réservation (le lieu saisi n'est pas un identifiant).
+    const agencyId = data.departureAgencyId || '';
+    // Date/heure au format attendu par PostgreSQL, quelle que soit la langue du
+    // navigateur (toLocaleDateString() donnait « 13/12/2026 », refusé).
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const isoDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const isoTime = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 
     await this.createInspection({
       reservationId: data.reservationId,
@@ -1011,8 +1031,8 @@ export class ReservationsService {
       mileage: data.mileage,
       fuelLevel: data.fuelLevel,
       agencyId: agencyId,
-      date: new Date().toLocaleDateString(),
-      time: new Date().toLocaleTimeString(),
+      date: isoDate,
+      time: isoTime,
       notes: data.notes,
       exteriorFrontPhotoUrl: photoUrls.length > 0 ? photoUrls[0] : undefined,
       interiorPhotoUrl: photoUrls.length > 1 ? photoUrls[1] : undefined,
@@ -1030,13 +1050,19 @@ export class ReservationsService {
         .single();
 
       if (inspection) {
-        const responses = data.inspectionItems.map((item: any) => ({
-          inspection_id: inspection.id,
-          checklist_item_id: item.id,
-          status: !!item.checked,
-          note: item.note || null
-        }));
-        await supabase.from('inspection_responses').insert(responses);
+        // Seuls les points de la liste maître (id UUID) ont une ligne en base.
+        const responses = data.inspectionItems
+          .filter((item: any) => UUID_RE.test(String(item?.id || '')))
+          .map((item: any) => ({
+            inspection_id: inspection.id,
+            checklist_item_id: item.id,
+            status: !!item.checked,
+            note: item.note || null
+          }));
+        if (responses.length > 0) {
+          const { error: respError } = await supabase.from('inspection_responses').insert(responses);
+          if (respError) console.warn('Inspection responses not saved:', respError.message);
+        }
       }
     }
   }
@@ -1053,6 +1079,9 @@ export class ReservationsService {
     notes?: string;
     inspectionItems: any[];
     returnAgencyId?: string;
+    /** Date (YYYY-MM-DD) et heure (HH:MM) de retour constatées ; défaut : maintenant. */
+    returnDate?: string;
+    returnTime?: string;
   }): Promise<void> {
     try {
       console.log('📋 Starting completion process for reservation:', data.reservationId);
@@ -1082,8 +1111,9 @@ export class ReservationsService {
       // Create the return inspection
       console.log('🔍 Creating return inspection...');
       const now = new Date();
-      // Format date as YYYY-MM-DD (PostgreSQL expects this format, not DD/MM/YYYY)
-      const dateString = now.toISOString().split('T')[0];
+      // Date LOCALE au format YYYY-MM-DD (toISOString passait en UTC : la veille
+      // après minuit heure d'Algérie).
+      const dateString = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       // Format time as HH:MM:SS
       const hours = String(now.getHours()).padStart(2, '0');
       const minutes = String(now.getMinutes()).padStart(2, '0');
@@ -1096,8 +1126,10 @@ export class ReservationsService {
         mileage: data.returnMileage,
         fuelLevel: data.returnFuelLevel,
         agencyId: data.returnAgencyId || data.returnLocation,
-        date: dateString,
-        time: timeString,
+        date: /^\d{4}-\d{2}-\d{2}$/.test(data.returnDate || '') ? data.returnDate! : dateString,
+        time: /^\d{2}:\d{2}/.test(data.returnTime || '')
+          ? (data.returnTime!.length === 5 ? `${data.returnTime}:00` : data.returnTime!)
+          : timeString,
         notes: data.notes,
         clientSignatureUrl: signatureUrl,
       };
@@ -1128,7 +1160,7 @@ export class ReservationsService {
       console.log('🚗 Updating car mileage...');
       const { error: carError } = await supabase
         .from('cars')
-        .update({ mileage: data.returnMileage })
+        .update({ mileage: data.returnMileage, fuel_level: data.returnFuelLevel })
         .eq('id', data.carId);
 
       if (carError) {
@@ -1237,7 +1269,8 @@ export class ReservationsService {
         type: data.type,
         mileage: data.mileage,
         fuel_level: data.fuelLevel,
-        agency_id: data.agencyId,
+        // agency_id est un uuid : un lieu saisi à la main (texte libre) le ferait échouer.
+        agency_id: UUID_RE.test(data.agencyId || '') ? data.agencyId : null,
         date: data.date,
         time: data.time,
         notes: data.notes,
@@ -1451,7 +1484,8 @@ export class ReservationsService {
       .insert([{
         reservation_id: data.reservationId,
         amount: data.amount,
-        payment_method: data.paymentMethod,
+        // La colonne s'appelle `method` (cf. supabase_full_setup.sql).
+        method: data.paymentMethod,
         date: data.date,
         note: data.note,
       }])
@@ -1476,7 +1510,7 @@ export class ReservationsService {
       reservationId: p.reservation_id,
       amount: p.amount,
       date: p.date,
-      method: p.payment_method,
+      method: p.method ?? p.payment_method,
       note: p.note,
       createdAt: p.created_at,
     }));

@@ -13,7 +13,7 @@ export const normalizeCommissionType = (raw: any): CommissionType =>
  *  - trigger `snapshot_reservation_commission` : à la clôture d'une location,
  *    commission = total_price × valeur/100 (percentage) ou montant fixe (amount),
  *    figée dans `reservations.commission_amount` ;
- *  - RÈGLE CAR SALAM : les frais de livraison / restitution (Alger comme
+ *  - RÈGLE AGENCE : les frais de livraison / restitution (Alger comme
  *    inter-wilayas) reviennent à 100 % à l'agence. Ils sont donc RETIRÉS de la
  *    base de commission : le propriétaire ne touche aucune part des frais, que
  *    ce soit le client (< 10 jours) ou lui-même (>= 10 jours) qui les règle.
@@ -33,7 +33,7 @@ export const normalizeCommissionType = (raw: any): CommissionType =>
  *    aller / retour (inter-wilayas).
  *
  * Le payeur découle de la durée (< 10 j : client ; >= 10 j : propriétaire),
- * mais le montant est TOUJOURS acquis à CAR SALAM.
+ * mais le montant est TOUJOURS acquis à l'agence.
  */
 export const reservationDeliveryFees = (
   reservation: ReservationDetails,
@@ -67,7 +67,7 @@ export const estimateCommission = (
 ): number => {
   const value = owner.commissionValue || 0;
   if (owner.commissionType === 'percentage') {
-    // Base hors frais de livraison : ceux-ci reviennent à 100 % à CAR SALAM.
+    // Base hors frais de livraison : ceux-ci reviennent à 100 % à l'agence.
     const total = commissionBase(reservation);
     return Math.round((total * value) / 100 * 100) / 100;
   }
@@ -123,7 +123,7 @@ export interface ConsignmentSummary {
   ownerDeliveryFees: number;
   /** Frais de livraison facturés au client (terminées) — acquis à l'agence. */
   clientDeliveryFees: number;
-  /** TOUS les frais de livraison / restitution (terminées) — 100 % CAR SALAM. */
+  /** TOUS les frais de livraison / restitution (terminées) — 100 % agence. */
   deliveryFeesCompleted: number;
   /** À reverser au propriétaire = gross − commission − livraison propriétaire. */
   ownerPayout: number;
@@ -146,7 +146,7 @@ export interface ConsignmentSummary {
   ownerDeliveryFeesAll: number;
   /** Frais de livraison facturés au client sur toutes les locations non annulées. */
   clientDeliveryFeesAll: number;
-  /** TOUS les frais de livraison / restitution de la période — 100 % CAR SALAM. */
+  /** TOUS les frais de livraison / restitution de la période — 100 % agence. */
   deliveryFeesAll: number;
   /** Gain total agence sur la période = commission + livraison propriétaire. */
   agencyGainTotal: number;

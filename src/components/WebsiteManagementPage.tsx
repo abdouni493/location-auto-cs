@@ -443,8 +443,9 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
         setTimeout(() => setNotification(null), 4000);
         setTimeout(() => window.location.reload(), 2000);
       } else {
-        setNotification({ type: 'error', message: lang === 'fr' ? 'Erreur lors de la sauvegarde' : 'خطأ في الحفظ' });
-        setTimeout(() => setNotification(null), 4000);
+        const detail = error?.message ? ` — ${error.message}` : '';
+        setNotification({ type: 'error', message: (lang === 'fr' ? 'Erreur lors de la sauvegarde' : 'خطأ في الحفظ') + detail });
+        setTimeout(() => setNotification(null), error?.code === 'DB_PATCH_REQUIRED' ? 12000 : 6000);
       }
     }
   };
@@ -1486,7 +1487,7 @@ export const WebsiteManagementPage: React.FC<WebsiteManagementPageProps> = ({ la
               exit={{ opacity: 0, y: -10 }}
               className="bg-white rounded-[2rem] shadow-lg border border-saas-border overflow-hidden"
             >
-              {/* En-tête aux couleurs de la marque (noir + rouge Car Salam) */}
+              {/* En-tête aux couleurs de la marque (noir + rouge) */}
               <div
                 className="p-6 border-b border-saas-border text-white"
                 style={{ background: 'linear-gradient(110deg, #08080A 0%, #1C1C22 55%, #8A0A1C 100%)' }}

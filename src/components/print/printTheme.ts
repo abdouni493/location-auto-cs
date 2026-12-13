@@ -1,4 +1,5 @@
 import { Language } from '../../types';
+import { DEFAULT_AGENCY_NAME } from '../../utils/branding';
 
 /**
  * Design system d'impression, extrait de `ReportPrintTemplate.ts` (fichier de
@@ -249,7 +250,7 @@ export const renderPrintHeader = (
   reference?: string
 ): string => {
   const a = agencySettings || {};
-  const name = a.name || a.agencyName || 'AUTO LOCATION';
+  const name = a.name || a.agencyName || DEFAULT_AGENCY_NAME;
 
   return `
     <div class="header-section">

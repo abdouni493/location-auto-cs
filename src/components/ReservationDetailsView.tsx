@@ -1,2127 +1,1553 @@
 import React, { useState, useEffect } from 'react';
 import { Language, ReservationDetails, Payment, VehicleInspection, InspectionItem, Agency } from '../types';
-import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Calendar, Clock, MapPin, Fuel, Camera, CreditCard, DollarSign, Printer, AlertTriangle, Check, CheckCircle, XCircle, Plus, Trash2, Edit, Eye, Car as CarIcon, User, Phone, Mail, CreditCard as CardIcon, Shield, Wrench, Sofa, Sparkles, Droplets } from 'lucide-react';
+import { motion } from 'motion/react';
+import {
+  ArrowLeft, CalendarDays, MapPin, Fuel, Gauge, Camera, Wallet, Printer, Check, X as XIcon,
+  CheckCircle2, Plus, Trash2, Car as CarIcon, User, Phone, Mail, IdCard, Cake, ShieldCheck,
+  Wrench, Sparkles, FileText, FileSignature, Receipt, ClipboardList, ClipboardCheck,
+  LayoutDashboard, Calculator, KeyRound, Flag, Truck, PenLine, StickyNote, Banknote, Coins,
+  Route, Lock, Clock, Info, Hourglass, Ban, Globe,
+} from 'lucide-react';
 import { ReservationsService } from '../services/ReservationsService';
 import { DatabaseService } from '../services/DatabaseService';
-import { supabase } from '../supabase';
 import { formatAmount } from '../utils/format';
 import { DEFAULT_EUR_RATE, dzdToEur, formatMoney } from '../utils/currency';
 import { SignaturePad } from './SignaturePad';
 import { getReservationDeliveryLines, deliveryLegLabel, isAgencyDeliveryService } from '../utils/agencyDelivery';
-
+import { inspectionCategory } from '../utils/inspectionCategory';
 import { usePermissions } from '../permissions';
+import {
+  Modal, ConfirmDialog, Button, ActionIcon, Badge, BadgeTone, Section, SegmentedTabs,
+  Field, Input, Select, Textarea, Notice, StatTile, StatRow,
+} from './ui';
+
+/** Documents imprimables depuis la fiche (mêmes types que le planificateur). */
+export type ReservationDocType = 'quote' | 'contract' | 'invoice' | 'versement';
+
 interface ReservationDetailsViewProps {
   lang: Language;
   reservation: ReservationDetails;
   onBack: () => void;
-  onUpdate?: (reservation: ReservationDetails) => void;
+  onUpdate?: (reservation: ReservationDetails) => void | Promise<void>;
+  /**
+   * Ouvre l'aperçu d'impression d'un document. Sans ce rappel, les boutons
+   * d'impression ne sont pas affichés (ils ne faisaient rien auparavant).
+   */
+  onPrint?: (type: ReservationDocType) => void;
 }
 
-export const ReservationDetailsView: React.FC<ReservationDetailsViewProps> = ({ lang, reservation, onBack, onUpdate }) => {
-  const { can, isAdmin } = usePermissions();
-  // Shown from Contrats and from the Planner: either interface's permission counts.
+type Tr = (fr: string, ar: string) => string;
+const useT = (lang: Language): Tr => (fr, ar) => (lang === 'ar' ? ar : fr);
+
+/* ── Référentiels d'affichage ───────────────────────────────────────────── */
+
+const STATUS: Record<string, { tone: BadgeTone; fr: string; ar: string; pulse?: boolean }> = {
+  pending: { tone: 'warning', fr: 'En attente', ar: 'قيد الانتظار' },
+  accepted: { tone: 'info', fr: 'Acceptée', ar: 'مقبول' },
+  confirmed: { tone: 'success', fr: 'Confirmée', ar: 'مؤكد' },
+  active: { tone: 'primary', fr: 'En cours', ar: 'جارٍ', pulse: true },
+  completed: { tone: 'violet', fr: 'Terminée', ar: 'منتهٍ' },
+  cancelled: { tone: 'danger', fr: 'Annulée', ar: 'ملغى' },
+};
+
+type FuelLevel = 'full' | 'half' | 'quarter' | 'eighth' | 'empty';
+const FUEL_LEVELS: { value: FuelLevel; fr: string; ar: string; pct: number }[] = [
+  { value: 'full', fr: 'Plein', ar: 'ممتلئ', pct: 100 },
+  { value: 'half', fr: '1/2', ar: '1/2', pct: 50 },
+  { value: 'quarter', fr: '1/4', ar: '1/4', pct: 25 },
+  { value: 'eighth', fr: '1/8', ar: '1/8', pct: 12.5 },
+  { value: 'empty', fr: 'Vide', ar: 'فارغ', pct: 0 },
+];
+const fuelLabel = (level: string | undefined, T: Tr) => {
+  const f = FUEL_LEVELS.find(l => l.value === level);
+  return f ? T(f.fr, f.ar) : '—';
+};
+
+const METHODS: Record<string, { fr: string; ar: string }> = {
+  cash: { fr: 'Espèces', ar: 'نقدي' },
+  card: { fr: 'Carte', ar: 'بطاقة' },
+  transfer: { fr: 'Virement', ar: 'تحويل' },
+  check: { fr: 'Chèque', ar: 'شيك' },
+};
+
+const CHECK_GROUPS: { key: 'security' | 'equipment' | 'comfort'; fr: string; ar: string; icon: typeof ShieldCheck }[] = [
+  { key: 'security', fr: 'Sécurité', ar: 'الأمان', icon: ShieldCheck },
+  { key: 'equipment', fr: 'Équipements', ar: 'المعدات', icon: Wrench },
+  { key: 'comfort', fr: 'Confort & propreté', ar: 'الراحة والنظافة', icon: Sparkles },
+];
+const groupOf = (item: InspectionItem) => (item.category === 'cleanliness' ? 'comfort' : item.category);
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Date locale AAAA-MM-JJ (toISOString passait la veille après minuit en Algérie). */
+const localISODate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+const fmtDate = (value?: string) => {
+  if (!value) return '—';
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+  return isNaN(d.getTime()) ? value : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+const fmtTime = (value?: string) => (value ? value.slice(0, 5) : '—');
+const shortRef = (id: string) => `#${(id || '').replace(/-/g, '').slice(0, 8).toUpperCase()}`;
+
+/** Points de contrôle de la liste maître, tous décochés (réservation sans inspection). */
+const loadMasterChecklist = async (): Promise<InspectionItem[]> => {
+  const master = await DatabaseService.getInspectionChecklistItems();
+  return (master || []).map((item: any) => ({
+    id: item.id,
+    name: item.item_name,
+    checked: false,
+    category: inspectionCategory(item.category),
+  }));
+};
+
+/* ══════════════════════════════════════════════════════════════════════════
+   VUE PRINCIPALE
+   ══════════════════════════════════════════════════════════════════════════ */
+
+export const ReservationDetailsView: React.FC<ReservationDetailsViewProps> = ({ lang, reservation, onBack, onUpdate, onPrint }) => {
+  const T = useT(lang);
+  const { can } = usePermissions();
+  // Affichée depuis Contrats et depuis le Planificateur : l'une ou l'autre permission suffit.
   const allow = (a: 'activate' | 'complete' | 'payments') => can('reservations', a) || can('planner', a);
   const [activeTab, setActiveTab] = useState<'overview' | 'inspections' | 'payments' | 'financial'>('overview');
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showActivationModal, setShowActivationModal] = useState(false);
   const [showCompletionModal, setShowCompletionModal] = useState(false);
 
-  const handleAddPayment = () => {
-    setShowPaymentModal(true);
-  };
+  const status = STATUS[reservation.status] || STATUS.pending;
+  const inEur = reservation.paymentCurrency === 'EUR';
+  const rate = reservation.euroRate || DEFAULT_EUR_RATE;
+  const show = (dzd: number, eur?: number | null) =>
+    inEur ? formatMoney(eur ?? dzdToEur(dzd, rate), 'EUR') : formatMoney(dzd, 'DZD');
+  const remaining = Number(reservation.remainingPayment) || 0;
+  const clientName = `${reservation.client?.firstName || ''} ${reservation.client?.lastName || ''}`.trim() || T('Client', 'العميل');
 
-  const handleSavePayment = (payment: Payment) => {
-    const updatedReservation = {
-      ...reservation,
-      payments: [...reservation.payments, payment],
-      advancePayment: reservation.advancePayment + payment.amount,
-      remainingPayment: Math.max(0, reservation.remainingPayment - payment.amount)
+  /** Montants euros suivis seulement s'ils existent déjà (règlement en euros). */
+  const shiftEur = (delta: number) => {
+    if (!inEur) return {};
+    const d = dzdToEur(delta, rate);
+    return {
+      advancePaymentEur: reservation.advancePaymentEur != null ? Math.max(0, reservation.advancePaymentEur + d) : reservation.advancePaymentEur,
+      remainingPaymentEur: reservation.remainingPaymentEur != null ? Math.max(0, reservation.remainingPaymentEur - d) : reservation.remainingPaymentEur,
     };
-    onUpdate?.(updatedReservation);
   };
 
-  const handleDeletePayment = (paymentId: string) => {
-    const paymentToDelete = reservation.payments.find(p => p.id === paymentId);
-    if (!paymentToDelete) return;
-
-    const updatedReservation = {
-      ...reservation,
-      payments: reservation.payments.filter(p => p.id !== paymentId),
-      advancePayment: reservation.advancePayment - paymentToDelete.amount,
-      remainingPayment: reservation.remainingPayment + paymentToDelete.amount
+  // Le paiement est d'abord écrit dans `payments`, puis les totaux de la
+  // réservation sont mis à jour par le parent (auparavant seul l'état local
+  // changeait : le paiement disparaissait au rechargement).
+  const handleSavePayment = async (draft: { amount: number; method: Payment['method']; note?: string; date: string }) => {
+    const { id } = await ReservationsService.addPayment({
+      reservationId: reservation.id,
+      amount: draft.amount,
+      paymentMethod: draft.method,
+      date: draft.date,
+      note: draft.note,
+    });
+    const payment: Payment = {
+      id,
+      reservationId: reservation.id,
+      amount: draft.amount,
+      method: draft.method,
+      date: draft.date,
+      note: draft.note,
+      createdAt: new Date().toISOString(),
     };
-    onUpdate?.(updatedReservation);
+    await onUpdate?.({
+      ...reservation,
+      payments: [...(reservation.payments || []), payment],
+      advancePayment: (Number(reservation.advancePayment) || 0) + draft.amount,
+      remainingPayment: Math.max(0, remaining - draft.amount),
+      ...shiftEur(draft.amount),
+    });
   };
 
-  const handlePrintPayment = (payment: Payment) => {
-    // Print logic here
-    console.log('Print payment:', payment);
-    // You could open a print dialog or generate a PDF
+  const handleDeletePayment = async (payment: Payment) => {
+    if (payment.id === 'initial') return;
+    await ReservationsService.deletePayment(payment.id);
+    await onUpdate?.({
+      ...reservation,
+      payments: (reservation.payments || []).filter(p => p.id !== payment.id),
+      advancePayment: Math.max(0, (Number(reservation.advancePayment) || 0) - payment.amount),
+      remainingPayment: remaining + payment.amount,
+      ...shiftEur(-payment.amount),
+    });
   };
 
-  const handleActivate = () => {
-    setShowActivationModal(true);
-  };
+  const canActivate = (reservation.status === 'confirmed' || reservation.status === 'accepted') && allow('activate');
+  const canComplete = reservation.status === 'active' && allow('complete');
+  const canPay = allow('payments') && reservation.status !== 'cancelled';
 
-  const handleComplete = () => {
-    setShowCompletionModal(true);
-  };
+  const nextStep = (() => {
+    switch (reservation.status) {
+      case 'pending':
+        return { icon: Hourglass, text: T(
+          "Inspection de départ à compléter depuis le planificateur avant la remise des clés.",
+          'يجب إكمال فحص المغادرة من المخطط قبل تسليم المفاتيح.') };
+      case 'accepted':
+      case 'confirmed':
+        return { icon: KeyRound, text: T(
+          `Départ prévu le ${fmtDate(reservation.step1?.departureDate)} à ${fmtTime(reservation.step1?.departureTime)} — activez la location à la remise des clés.`,
+          `المغادرة مقررة يوم ${fmtDate(reservation.step1?.departureDate)} على ${fmtTime(reservation.step1?.departureTime)} — فعّل الكراء عند تسليم المفاتيح.`) };
+      case 'active':
+        return { icon: Clock, text: T(
+          `Location en cours — retour prévu le ${fmtDate(reservation.step1?.returnDate)} à ${fmtTime(reservation.step1?.returnTime)}.`,
+          `الكراء جارٍ — العودة مقررة يوم ${fmtDate(reservation.step1?.returnDate)} على ${fmtTime(reservation.step1?.returnTime)}.`) };
+      case 'completed':
+        return { icon: Flag, text: T(
+          `Location clôturée${reservation.completedAt ? ` le ${fmtDate(reservation.completedAt)}` : ''}.`,
+          `تم إنهاء الكراء${reservation.completedAt ? ` يوم ${fmtDate(reservation.completedAt)}` : ''}.`) };
+      case 'cancelled':
+        return { icon: Ban, text: T('Réservation annulée.', 'الحجز ملغى.') };
+      default:
+        return { icon: Info, text: '' };
+    }
+  })();
 
-  const handlePrint = (type: 'quote' | 'contract' | 'receipt' | 'versement') => {
-    // Print logic here
-    console.log('Print:', type);
-  };
+  const printButtons: { type: ReservationDocType; label: string; icon: typeof FileText }[] = [
+    { type: 'quote', label: T('Devis', 'عرض أسعار'), icon: FileText },
+    { type: 'contract', label: T('Contrat', 'العقد'), icon: FileSignature },
+    { type: 'invoice', label: T('Facture', 'الفاتورة'), icon: Receipt },
+    { type: 'versement', label: T('Versement', 'إيصال'), icon: Banknote },
+  ];
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <button
-            onClick={onBack}
-            className="flex items-center gap-2 text-saas-primary-start hover:text-saas-primary-end font-bold"
-          >
-            <ArrowLeft className="w-5 h-5" />
-            {lang === 'fr' ? 'Retour' : 'العودة'}
-          </button>
-          <div>
-            <h2 className="text-3xl font-black text-saas-text-main uppercase tracking-tighter">
-              👁️ {lang === 'fr' ? 'Détails de Réservation' : 'تفاصيل الحجز'}
-            </h2>
-            <p className="text-saas-text-muted font-bold uppercase text-[10px] tracking-widest">
-              #{reservation.id}
-            </p>
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex gap-2">
-          <button
-            onClick={() => handlePrint('quote')}
-            className="btn-saas-primary text-sm"
-          >
-            📋 {lang === 'fr' ? 'Devis' : 'عرض أسعار'}
-          </button>
-          <button
-            onClick={() => handlePrint('contract')}
-            className="btn-saas-success text-sm"
-          >
-            📄 {lang === 'fr' ? 'Contrat' : 'عقد'}
-          </button>
-          <button
-            onClick={() => handlePrint('versement')}
-            className="btn-saas-secondary text-sm"
-          >
-            🧾 {lang === 'fr' ? 'Versement' : 'إيصال'}
-          </button>
-        </div>
-      </div>
-
-      {/* Status and Quick Actions */}
-      <div className="glass-card p-6 border border-saas-border">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <span className={`px-4 py-2 rounded-full text-sm font-bold ${
-              reservation.status === 'confirmed' ? 'bg-green-100 text-green-800' :
-              reservation.status === 'accepted' ? 'bg-teal-100 text-teal-800' :
-              reservation.status === 'active' ? 'bg-blue-100 text-blue-800' :
-              reservation.status === 'completed' ? 'bg-purple-100 text-purple-800' :
-              'bg-yellow-100 text-yellow-800'
-            }`}>
-              {reservation.status === 'confirmed' ? '✅ Confirmé' :
-               reservation.status === 'accepted' ? '✅ Accepté' :
-               reservation.status === 'active' ? '🔄 Actif' :
-               reservation.status === 'completed' ? '🏁 Terminé' :
-               '⏳ En attente'}
-            </span>
-            {/* Montants dans la devise réglée par le client (détail complet
-                dans l'onglet Paiements). */}
-            {(() => {
-              const inEur = reservation.paymentCurrency === 'EUR';
-              const r = reservation.euroRate || DEFAULT_EUR_RATE;
-              const show = (dzd: number, eur?: number | null) =>
-                inEur ? formatMoney(eur ?? dzdToEur(dzd, r), 'EUR') : formatMoney(dzd, 'DZD');
-              return (
-                <div className="text-sm text-saas-text-muted">
-                  <p>💰 {lang === 'fr' ? 'Total:' : 'المجموع:'} {show(reservation.totalPrice, reservation.totalPriceEur)}</p>
-                  <p>💳 {lang === 'fr' ? 'Payé:' : 'مدفوع:'} {show(reservation.advancePayment, reservation.advancePaymentEur)}</p>
-                  <p>⚠️ {lang === 'fr' ? 'Reste:' : 'متبقي:'} {show(reservation.remainingPayment, reservation.remainingPaymentEur)}</p>
-                </div>
-              );
-            })()}
-          </div>
-
-          <div className="flex gap-2">
-            {(reservation.status === 'confirmed' || reservation.status === 'accepted') && (
-              allow('activate') && <button
-                onClick={handleActivate}
-                className="btn-saas-success"
+    <div className="space-y-6">
+      {/* ── En-tête ── */}
+      <motion.header
+        initial={{ opacity: 0, y: -12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.34 }}
+        className="ds-pagehead"
+      >
+        <span aria-hidden className="ds-pagehead-glow" />
+        <div className="relative flex flex-col xl:flex-row xl:items-center gap-5">
+          <div className="flex items-start gap-4 min-w-0 flex-1">
+            <span className="ds-pagehead-icon shrink-0"><ClipboardList size={24} /></span>
+            <div className="min-w-0">
+              <button
+                type="button"
+                onClick={onBack}
+                className="mb-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-saas-text-muted hover:text-saas-primary-via transition-colors"
               >
-                ✅ {lang === 'fr' ? 'Activer' : 'تفعيل'}
+                <ArrowLeft size={13} className="rtl:rotate-180" /> {T('Retour', 'العودة')}
               </button>
-            )}
-            {reservation.status === 'active' && (
-              allow('complete') && <button
-                onClick={handleComplete}
-                className="btn-saas-secondary"
-              >
-                🏁 {lang === 'fr' ? 'Terminer' : 'إنهاء'}
-              </button>
-            )}
-            {(allow('payments')) && (
-<button
-              onClick={handleAddPayment}
-              className="btn-saas-primary"
-            >
-              💳 {lang === 'fr' ? 'Régler Dette' : 'تسوية الدين'}
-            </button>
-)}
+              <h1 className="ds-pagehead-title truncate">{clientName}</h1>
+              <p className="ds-pagehead-sub">
+                {T('Réservation', 'حجز')} <span className="ds-num" dir="ltr">{shortRef(reservation.id)}</span>
+                {reservation.createdAt ? ` · ${T('créée le', 'أنشئ في')} ${fmtDate(reservation.createdAt)}` : ''}
+                {reservation.createdByName ? ` · ${reservation.createdByName}` : ''}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <Badge tone={status.tone} pulse={status.pulse}>{T(status.fr, status.ar)}</Badge>
+                {reservation.source === 'website' && <Badge tone="info" icon={Globe}>{T('Site web', 'الموقع')}</Badge>}
+                <Badge tone="neutral" icon={CarIcon}>{reservation.car?.brand} {reservation.car?.model}</Badge>
+                <Badge tone="neutral" icon={CalendarDays}>
+                  {fmtDate(reservation.step1?.departureDate)} → {fmtDate(reservation.step1?.returnDate)}
+                </Badge>
+              </div>
+            </div>
           </div>
+
+          {onPrint && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {printButtons.map(b => (
+                <Button key={b.type} variant="print" size="sm" icon={b.icon} onClick={() => onPrint(b.type)}>
+                  {b.label}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
+      </motion.header>
+
+      {/* ── Chiffres clés ── */}
+      <StatRow cols={4}>
+        <StatTile index={0} tone="primary" icon={Wallet} label={T('Total', 'المجموع')}
+          value={show(reservation.totalPrice, reservation.totalPriceEur)} />
+        <StatTile index={1} tone="success" icon={CheckCircle2} label={T('Encaissé', 'المدفوع')}
+          value={show(reservation.advancePayment, reservation.advancePaymentEur)} />
+        <StatTile index={2} tone={remaining > 0 ? 'warning' : 'success'} icon={Coins} label={T('Reste à payer', 'المتبقي')}
+          value={show(reservation.remainingPayment, reservation.remainingPaymentEur)} />
+        <StatTile index={3} tone="info" icon={CalendarDays} label={T('Durée', 'المدة')}
+          value={reservation.totalDays || 0} unit={T('jours', 'أيام')} />
+      </StatRow>
+
+      {/* ── Étape suivante + actions ── */}
+      <div className="ds-card p-4 sm:p-5 flex flex-col md:flex-row md:items-center gap-4">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
+          <span className="ds-section-icon shrink-0 mt-0.5"><nextStep.icon size={15} /></span>
+          <p className="text-[13px] leading-relaxed text-saas-text-main">{nextStep.text}</p>
+        </div>
+        {(canActivate || canComplete || canPay) && (
+          <div className="flex flex-wrap gap-2 shrink-0">
+            {canActivate && (
+              <Button variant="success" icon={KeyRound} onClick={() => setShowActivationModal(true)}>
+                {T('Activer la location', 'تفعيل الكراء')}
+              </Button>
+            )}
+            {canComplete && (
+              <Button variant="secondary" icon={Flag} onClick={() => setShowCompletionModal(true)}>
+                {T('Terminer la location', 'إنهاء الكراء')}
+              </Button>
+            )}
+            {canPay && remaining > 0 && (
+              <Button variant="primary" icon={Banknote} onClick={() => setShowPaymentModal(true)}>
+                {T('Encaisser', 'تحصيل')}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="glass-card border border-saas-border">
-        <div className="flex border-b border-saas-border">
-          {[
-            { id: 'overview', label: lang === 'fr' ? 'Aperçu' : 'نظرة عامة', icon: '👁️' },
-            { id: 'inspections', label: lang === 'fr' ? 'Inspections' : 'الفحوصات', icon: '🔍' },
-            { id: 'payments', label: lang === 'fr' ? 'Paiements' : 'المدفوعات', icon: '💰' },
-            { id: 'financial', label: lang === 'fr' ? 'Financier' : 'المالي', icon: '📊' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex-1 py-4 px-6 text-center font-bold transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-saas-primary-start/10 text-saas-primary-start border-b-2 border-saas-primary-start'
-                  : 'text-saas-text-muted hover:bg-saas-bg'
-              }`}
-            >
-              {tab.icon} {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="p-6">
-          {activeTab === 'overview' && <OverviewTab lang={lang} reservation={reservation} />}
-          {activeTab === 'inspections' && <InspectionsTab lang={lang} reservation={reservation} />}
-          {activeTab === 'payments' && <PaymentsTab lang={lang} reservation={reservation} canManage={allow('payments')} onAddPayment={handleAddPayment} onDeletePayment={handleDeletePayment} onPrintPayment={handlePrintPayment} />}
-          {activeTab === 'financial' && <FinancialTab lang={lang} reservation={reservation} />}
-        </div>
+      {/* ── Onglets ── */}
+      <div className="overflow-x-auto -mx-1 px-1 pb-1">
+        <SegmentedTabs
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: 'overview' as const, label: T('Aperçu', 'نظرة عامة'), icon: LayoutDashboard },
+            { value: 'inspections' as const, label: T('Inspections', 'الفحوصات'), icon: ClipboardCheck },
+            { value: 'payments' as const, label: T('Paiements', 'المدفوعات'), icon: Wallet, count: (reservation.payments || []).length },
+            { value: 'financial' as const, label: T('Détail du prix', 'تفصيل السعر'), icon: Calculator },
+          ]}
+        />
       </div>
 
-      {/* Modals */}
-      <AnimatePresence>
-        {showPaymentModal && (
-          <PaymentModal lang={lang} reservation={reservation} onClose={() => setShowPaymentModal(false)} onAddPayment={handleSavePayment} />
+      <motion.div key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
+        {activeTab === 'overview' && <OverviewTab lang={lang} reservation={reservation} />}
+        {activeTab === 'inspections' && <InspectionsTab lang={lang} reservation={reservation} />}
+        {activeTab === 'payments' && (
+          <PaymentsTab
+            lang={lang}
+            reservation={reservation}
+            canManage={canPay}
+            onAddPayment={() => setShowPaymentModal(true)}
+            onDeletePayment={handleDeletePayment}
+            onPrintPayment={onPrint ? () => onPrint('versement') : undefined}
+          />
         )}
-        {showActivationModal && (
-          <ActivationModal lang={lang} reservation={reservation} onClose={() => setShowActivationModal(false)} onActivate={onUpdate} />
-        )}
-        {showCompletionModal && (
-          <CompletionModal lang={lang} reservation={reservation} onClose={() => setShowCompletionModal(false)} onComplete={onUpdate} />
-        )}
-      </AnimatePresence>
+        {activeTab === 'financial' && <FinancialTab lang={lang} reservation={reservation} />}
+      </motion.div>
+
+      {showPaymentModal && (
+        <PaymentModal lang={lang} reservation={reservation} onClose={() => setShowPaymentModal(false)} onSave={handleSavePayment} />
+      )}
+      {showActivationModal && (
+        <ActivationModal lang={lang} reservation={reservation} onClose={() => setShowActivationModal(false)} onActivate={onUpdate} />
+      )}
+      {showCompletionModal && (
+        <CompletionModal lang={lang} reservation={reservation} onClose={() => setShowCompletionModal(false)} onComplete={onUpdate} />
+      )}
     </div>
   );
 };
 
-// Overview Tab Component
-const OverviewTab: React.FC<{ lang: Language; reservation: ReservationDetails }> = ({ lang, reservation }) => (
-  <div className="space-y-8">
-    {/* Chronologie de la Location */}
-    <div className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-2xl p-6 border border-blue-200">
-      <h3 className="text-xl font-black text-slate-900 mb-6">
-        📅 {lang === 'fr' ? 'Chronologie de la Location' : 'جدولة التأجير'}
-      </h3>
-      <div className="flex items-center justify-center gap-8">
-        <div className="text-center">
-          <div className="bg-blue-100 rounded-full p-4 mb-2">
-            <MapPin className="w-8 h-8 text-blue-600" />
-          </div>
-          <p className="font-bold text-slate-900">{lang === 'fr' ? 'Départ' : 'المغادرة'}</p>
-          <p className="text-sm text-slate-600">{reservation.step1.departureDate}</p>
-          <p className="text-sm text-slate-600">{reservation.step1.departureTime}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-16 h-0.5 bg-blue-300"></div>
-          <Clock className="w-6 h-6 text-blue-500" />
-          <div className="w-16 h-0.5 bg-blue-300"></div>
-        </div>
-        <div className="text-center">
-          <div className="bg-green-100 rounded-full p-4 mb-2">
-            <Calendar className="w-8 h-8 text-green-600" />
-          </div>
-          <p className="font-bold text-slate-900">{lang === 'fr' ? 'Durée' : 'المدة'}</p>
-          <p className="text-sm text-slate-600">{reservation.totalDays} {lang === 'fr' ? 'jours' : 'أيام'}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-16 h-0.5 bg-green-300"></div>
-          <Clock className="w-6 h-6 text-green-500" />
-          <div className="w-16 h-0.5 bg-green-300"></div>
-        </div>
-        <div className="text-center">
-          <div className="bg-purple-100 rounded-full p-4 mb-2">
-            <MapPin className="w-8 h-8 text-purple-600" />
-          </div>
-          <p className="font-bold text-slate-900">{lang === 'fr' ? 'Retour' : 'العودة'}</p>
-          <p className="text-sm text-slate-600">{reservation.step1.returnDate}</p>
-          <p className="text-sm text-slate-600">{reservation.step1.returnTime}</p>
-        </div>
-      </div>
-    </div>
+/* ── Petits blocs réutilisés ─────────────────────────────────────────────── */
 
-    {/* Client & Vehicle Info */}
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* Client Info */}
-      <div className="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-        <h3 className="text-xl font-black text-slate-900 mb-4 flex items-center gap-2">
-          👤 {lang === 'fr' ? 'Locataire' : 'المستأجر'}
-        </h3>
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            {reservation.client.profilePhoto && (
-              <img
-                src={reservation.client.profilePhoto}
-                alt={`${reservation.client.firstName} ${reservation.client.lastName}`}
-                className="w-12 h-12 rounded-full object-cover"
-              />
-            )}
-            <div>
-              <p className="font-bold text-lg">{reservation.client.firstName} {reservation.client.lastName}</p>
-              <p className="text-slate-600">📱 {reservation.client.phone}</p>
-              <p className="text-slate-600">📧 {reservation.client.email}</p>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div>
-              <p className="font-bold text-slate-900">🆔 {lang === 'fr' ? 'Permis' : 'رخصة'}</p>
-              <p className="text-slate-600">{reservation.client.licenseNumber}</p>
-            </div>
-            <div>
-              <p className="font-bold text-slate-900">🎂 {lang === 'fr' ? 'Naissance' : 'الميلاد'}</p>
-              <p className="text-slate-600">{reservation.client.dateOfBirth || 'N/A'}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Vehicle Info */}
-      <div className="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-        <h3 className="text-xl font-black text-slate-900 mb-4 flex items-center gap-2">
-          🚗 {lang === 'fr' ? 'Véhicule' : 'المركبة'}
-        </h3>
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            {reservation.car?.images?.[0] ? (
-              <img
-                src={reservation.car.images[0]}
-                alt={`${reservation.car.brand} ${reservation.car.model}`}
-                className="w-16 h-12 rounded-lg object-cover"
-              />
-            ) : (
-              <div className="w-16 h-12 rounded-lg bg-slate-100 flex items-center justify-center text-2xl">🚗</div>
-            )}
-            <div>
-              <p className="font-bold text-lg">{reservation.car.brand} {reservation.car.model}</p>
-              <p className="text-slate-600">🏷️ {reservation.car.registration}</p>
-              <p className="text-slate-600">🎨 {reservation.car.color}</p>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div>
-              <p className="font-bold text-slate-900">📅 {lang === 'fr' ? 'Année' : 'السنة'}</p>
-              <p className="text-slate-600">{reservation.car.year}</p>
-            </div>
-            <div>
-              <p className="font-bold text-slate-900">⛽ {lang === 'fr' ? 'Carburant' : 'الوقود'}</p>
-              <p className="text-slate-600">{reservation.car.energy}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Frais de livraison d'agence */}
-      {getReservationDeliveryLines(reservation.additionalServices).length > 0 && (
-        <div className="bg-white rounded-2xl shadow-lg p-6 border border-sky-200">
-          <h3 className="text-xl font-black text-slate-900 mb-4 flex items-center gap-2">
-            🚚 {lang === 'fr' ? 'Frais de livraison' : 'رسوم التوصيل'}
-          </h3>
-          <div className="space-y-2 text-sm">
-            {getReservationDeliveryLines(reservation.additionalServices).map(line => (
-              <div key={line.leg} className="flex justify-between items-center rounded-lg bg-sky-50 border border-sky-200 px-3 py-2">
-                <span className="font-bold text-sky-900">
-                  {deliveryLegLabel(line.leg, lang)}
-                  {line.label.includes(' — ') && (
-                    <span className="ms-1 font-medium text-slate-500">({line.label.split(' — ')[1]})</span>
-                  )}
-                </span>
-                <span className="font-black text-sky-900">{formatAmount(line.amount)} DA</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+const Fact: React.FC<{ icon: typeof User; label: string; value?: React.ReactNode; ltr?: boolean }> = ({ icon: Icon, label, value, ltr }) => (
+  <div className="min-w-0">
+    <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">
+      <Icon size={11} /> {label}
+    </p>
+    <p className="mt-0.5 truncate text-[13px] font-semibold text-saas-text-main" dir={ltr ? 'ltr' : undefined}>
+      {value || '—'}
+    </p>
   </div>
 );
 
-// Inspections Tab Component
-const InspectionsTab: React.FC<{ lang: Language; reservation: ReservationDetails }> = ({ lang, reservation }) => {
-  const securityItems = reservation.departureInspection?.inspectionItems.filter(i => i.category === 'security') || [];
-  const equipmentItems = reservation.departureInspection?.inspectionItems.filter(i => i.category === 'equipment') || [];
-  const comfortItems = reservation.departureInspection?.inspectionItems.filter(i => i.category === 'comfort' || i.category === 'cleanliness') || [];
+const Line: React.FC<{ label: React.ReactNode; value: React.ReactNode; tone?: 'muted' | 'danger' | 'success'; strike?: boolean }> = ({
+  label, value, tone, strike,
+}) => (
+  <div className="flex items-center justify-between gap-4 py-2.5 border-b border-saas-border last:border-b-0">
+    <span className={`text-[13px] ${tone === 'danger' ? 'text-red-400' : tone === 'success' ? 'text-emerald-400' : 'text-saas-text-muted'}`}>{label}</span>
+    <span className={`text-[13px] font-semibold ds-num text-saas-text-main ${strike ? 'line-through opacity-60' : ''}`}>{value}</span>
+  </div>
+);
 
-  const returnSecurityItems = (reservation.returnInspection?.inspectionItems || reservation.departureInspection?.inspectionItems || []).filter(i => i.category === 'security');
-  const returnEquipmentItems = (reservation.returnInspection?.inspectionItems || reservation.departureInspection?.inspectionItems || []).filter(i => i.category === 'equipment');
-  const returnComfortItems = (reservation.returnInspection?.inspectionItems || reservation.departureInspection?.inspectionItems || []).filter(i => i.category === 'comfort' || i.category === 'cleanliness');
+/* ══════════════════════════════════════════════════════════════════════════
+   ONGLET APERÇU
+   ══════════════════════════════════════════════════════════════════════════ */
+
+const OverviewTab: React.FC<{ lang: Language; reservation: ReservationDetails }> = ({ lang, reservation }) => {
+  const T = useT(lang);
+  const c = reservation.client || ({} as ReservationDetails['client']);
+  const car = reservation.car || ({} as ReservationDetails['car']);
+  const [carImgFailed, setCarImgFailed] = useState(false);
+  const initials = `${(c.firstName || '?')[0] || ''}${(c.lastName || '')[0] || ''}`.toUpperCase();
+  const deliveryLines = getReservationDeliveryLines(reservation.additionalServices);
+  const s1 = reservation.step1 || ({} as ReservationDetails['step1']);
+
+  const point = (kind: 'departure' | 'return') => {
+    const isDep = kind === 'departure';
+    return (
+      <div className="ds-well p-4 flex items-start gap-3">
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+          isDep ? 'bg-emerald-500/15 text-emerald-400' : 'bg-saas-primary-via/15 text-saas-primary-via'
+        }`}>
+          {isDep ? <KeyRound size={18} /> : <Flag size={18} />}
+        </span>
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-saas-text-muted">{isDep ? T('Départ', 'المغادرة') : T('Retour', 'العودة')}</p>
+          <p className="font-display text-lg font-bold leading-tight text-saas-text-main">{fmtDate(isDep ? s1.departureDate : s1.returnDate)}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-saas-text-muted">
+            <span className="inline-flex items-center gap-1"><Clock size={11} /> {fmtTime(isDep ? s1.departureTime : s1.returnTime)}</span>
+            {(isDep ? s1.departureAgencyName : s1.returnAgencyName || s1.departureAgencyName) && (
+              <span className="inline-flex items-center gap-1 min-w-0"><MapPin size={11} />
+                <span className="truncate">{isDep ? s1.departureAgencyName : (s1.returnAgencyName || s1.departureAgencyName)}</span>
+              </span>
+            )}
+          </p>
+        </div>
+      </div>
+    );
+  };
 
   return (
-  <div className="space-y-6">
-    {/* Check-in */}
-    <div className="glass-card p-6 border border-saas-border">
-      <h3 className="text-xl font-black text-saas-text-main mb-4 flex items-center gap-2">
-        ✅ {lang === 'fr' ? 'Check-in (Mise en Circulation)' : 'الدخول (التداول)'}
-      </h3>
-      {reservation.departureInspection ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-            <div className="bg-blue-50 rounded-lg p-4">
-              <p className="font-bold text-blue-900">⛽ {lang === 'fr' ? 'Kilométrage' : 'العداد'}</p>
-              <p className="text-2xl font-black text-blue-700">{formatAmount(reservation.departureInspection.mileage)} km</p>
-            </div>
-            <div className="bg-green-50 rounded-lg p-4">
-              <p className="font-bold text-green-900">🛢️ {lang === 'fr' ? 'Carburant' : 'الوقود'}</p>
-              <p className="text-2xl font-black text-green-700">
-                {reservation.departureInspection.fuelLevel === 'full' ? 'PLEIN' :
-                 reservation.departureInspection.fuelLevel === 'half' ? '1/2' :
-                 reservation.departureInspection.fuelLevel === 'quarter' ? '1/4' :
-                 reservation.departureInspection.fuelLevel === 'eighth' ? '1/8' : 'VIDE'}
-              </p>
-            </div>
-            <div className="bg-purple-50 rounded-lg p-4">
-              <p className="font-bold text-purple-900">📍 {lang === 'fr' ? 'Localisation' : 'الموقع'}</p>
-              <p className="text-lg font-bold text-purple-700">{reservation.departureInspection.location}</p>
-            </div>
-            <div className="bg-orange-50 rounded-lg p-4">
-              <p className="font-bold text-orange-900">📅 {lang === 'fr' ? 'Date & Heure' : 'التاريخ والوقت'}</p>
-              <p className="text-lg font-bold text-orange-700">{reservation.departureInspection.date}</p>
-              <p className="text-sm text-orange-600">{reservation.departureInspection.time}</p>
-            </div>
-          {reservation.departureInspection.signature && (
-            <div className="bg-indigo-50 rounded-lg p-4">
-              <p className="font-bold text-indigo-900">✍️ {lang === 'fr' ? 'Signature' : 'التوقيع'}</p>
-              <div className="mt-2">
-                <img src={reservation.departureInspection.signature} alt="Client Signature" className="w-full h-16 object-contain border border-indigo-300 rounded" />
+    <div className="space-y-5">
+      <Section title={T('Période de location', 'فترة الكراء')} icon={CalendarDays}>
+        <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-3 md:gap-4">
+          {point('departure')}
+          <div className="flex md:flex-col items-center justify-center gap-2 text-saas-text-muted">
+            <span className="h-px w-8 md:h-6 md:w-px bg-saas-border" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-saas-border bg-saas-bg px-3 py-1 text-[12px] font-bold text-saas-text-main ds-num">
+              <Route size={12} className="text-saas-primary-via" />
+              {reservation.totalDays || 0} {T('jours', 'أيام')}
+            </span>
+            <span className="h-px w-8 md:h-6 md:w-px bg-saas-border" />
+          </div>
+          {point('return')}
+        </div>
+      </Section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <Section title={T('Locataire', 'المستأجر')} icon={User}>
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              {c.profilePhoto ? (
+                <img src={c.profilePhoto} alt="" className="h-12 w-12 rounded-2xl object-cover border border-saas-border" />
+              ) : (
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-saas-primary-via/15 font-display text-base font-bold text-saas-primary-via">
+                  {initials}
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="truncate font-display text-base font-bold text-saas-text-main">{c.firstName} {c.lastName}</p>
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-saas-text-muted">
+                  {c.phone && <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1 hover:text-saas-primary-via" dir="ltr"><Phone size={11} /> {c.phone}</a>}
+                  {c.email && <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1 truncate hover:text-saas-primary-via"><Mail size={11} /> {c.email}</a>}
+                </div>
               </div>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Fact icon={IdCard} label={T('Permis', 'الرخصة')} value={c.licenseNumber} ltr />
+              <Fact icon={Cake} label={T('Naissance', 'الميلاد')} value={c.dateOfBirth ? fmtDate(c.dateOfBirth) : undefined} />
+              <Fact icon={MapPin} label={T('Wilaya', 'الولاية')} value={c.wilaya} />
+              <Fact icon={IdCard} label={T("Pièce d'identité", 'بطاقة الهوية')} value={c.idCardNumber || c.documentNumber} ltr />
+            </div>
+          </div>
+        </Section>
+
+        <Section title={T('Véhicule', 'المركبة')} icon={CarIcon}>
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="h-12 w-20 shrink-0 overflow-hidden rounded-xl border border-saas-border bg-saas-bg flex items-center justify-center">
+                {car.images?.[0] && !carImgFailed ? (
+                  <img src={car.images[0]} alt="" onError={() => setCarImgFailed(true)} className="h-full w-full object-cover" />
+                ) : (
+                  <CarIcon size={20} className="text-saas-text-muted" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate font-display text-base font-bold text-saas-text-main">
+                  {car.brand} <span className="text-saas-primary-via">{car.model}</span>
+                </p>
+                <p className="text-[12px] text-saas-text-muted ds-num" dir="ltr">{car.registration || '—'}</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Fact icon={CalendarDays} label={T('Année', 'السنة')} value={car.year} />
+              <Fact icon={Sparkles} label={T('Couleur', 'اللون')} value={car.color} />
+              <Fact icon={Fuel} label={T('Énergie', 'الطاقة')} value={car.energy} />
+              <Fact icon={Gauge} label={T('Kilométrage', 'الكيلومترات')} value={car.mileage != null ? `${formatAmount(car.mileage)} km` : undefined} />
+            </div>
+          </div>
+        </Section>
+      </div>
+
+      {(deliveryLines.length > 0 || reservation.notes) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {deliveryLines.length > 0 && (
+            <Section title={T('Frais de livraison', 'رسوم التوصيل')} icon={Truck}>
+              <div className="px-4 sm:px-5 py-2">
+                {deliveryLines.map(line => (
+                  <Line
+                    key={line.leg}
+                    label={<>{deliveryLegLabel(line.leg, lang)}{line.label.includes(' — ') && <span className="ms-1 opacity-70">({line.label.split(' — ')[1]})</span>}</>}
+                    value={`${formatAmount(line.amount)} DA`}
+                  />
+                ))}
+              </div>
+            </Section>
           )}
-          </div>
-
-          {/* Photos Gallery */}
-          <div className="space-y-4">
-            {(reservation.departureInspection.exteriorPhotos && reservation.departureInspection.exteriorPhotos.length > 0) && (
-              <div>
-                <h4 className="font-bold text-saas-text-main mb-3">📸 {lang === 'fr' ? 'Photos Extérieures' : 'الصور الخارجية'}</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {reservation.departureInspection.exteriorPhotos.map((photo, idx) => (
-                    <div key={`exterior-${idx}`} className="rounded-lg overflow-hidden border border-saas-border shadow-md">
-                      <img src={photo} alt={`Exterior ${idx + 1}`} className="w-full h-48 object-cover" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            
-            {(reservation.departureInspection.interiorPhotos && reservation.departureInspection.interiorPhotos.length > 0) && (
-              <div>
-                <h4 className="font-bold text-saas-text-main mb-3">🏎️ {lang === 'fr' ? 'Photos Intérieures' : 'الصور الداخلية'}</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {reservation.departureInspection.interiorPhotos.map((photo, idx) => (
-                    <div key={`interior-${idx}`} className="rounded-lg overflow-hidden border border-saas-border shadow-md">
-                      <img src={photo} alt={`Interior ${idx + 1}`} className="w-full h-48 object-cover" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Inspection Items */}
-          <div className="space-y-6">
-            {/* Security Items */}
-            <div>
-              <h4 className="font-bold text-saas-text-main mb-3">🛡️ {lang === 'fr' ? 'Sécurité' : 'الأمان'}</h4>
-              <div className="space-y-2">
-                {securityItems.map(item => (
-                  <div key={item.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-saas-border">
-                    <span className="font-bold capitalize text-saas-text-main">
-                      {item.name}
-                    </span>
-                    <div className="flex gap-2">
-                      <span className={`px-3 py-1 rounded font-bold text-sm ${item.checked ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
-                        {item.checked ? '✅' : '❌'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Equipment Items */}
-            <div>
-              <h4 className="font-bold text-saas-text-main mb-3">🔧 {lang === 'fr' ? 'Équipements' : 'المعدات'}</h4>
-              <div className="space-y-2">
-                {equipmentItems.map(item => (
-                  <div key={item.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-saas-border">
-                    <span className="font-bold capitalize text-saas-text-main">
-                      {item.name}
-                    </span>
-                    <div className="flex gap-2">
-                      <span className={`px-3 py-1 rounded font-bold text-sm ${item.checked ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
-                        {item.checked ? '✅' : '❌'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Comfort & Cleanliness Items */}
-            <div>
-              <h4 className="font-bold text-saas-text-main mb-3">✨ {lang === 'fr' ? 'Confort & Propreté' : 'الراحة والنظافة'}</h4>
-              <div className="space-y-2">
-                {comfortItems.map(item => (
-                  <div key={item.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-saas-border">
-                    <span className="font-bold capitalize text-saas-text-main">
-                      {item.name}
-                    </span>
-                    <div className="flex gap-2">
-                      <span className={`px-3 py-1 rounded font-bold text-sm ${item.checked ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
-                        {item.checked ? '✅' : '❌'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+          {reservation.notes && (
+            <Section title={T('Notes', 'ملاحظات')} icon={StickyNote}>
+              <p className="p-4 sm:p-5 text-[13px] leading-relaxed text-saas-text-main whitespace-pre-line">{reservation.notes}</p>
+            </Section>
+          )}
         </div>
-      ) : (
-        <p className="text-saas-text-muted italic">{lang === 'fr' ? 'Aucune inspection de départ enregistrée' : 'لم يتم تسجيل فحص المغادرة'}</p>
       )}
     </div>
+  );
+};
 
-    {/* Check-out */}
-    <div className="glass-card p-6 border border-saas-border">
-      <h3 className="text-xl font-black text-saas-text-main mb-4 flex items-center gap-2">
-        🔒 {lang === 'fr' ? 'Check-out (Clôture)' : 'الخروج (الإغلاق)'}
-      </h3>
-      {reservation.returnInspection ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-            <div className="bg-blue-50 rounded-lg p-4">
-              <p className="font-bold text-blue-900">⛽ {lang === 'fr' ? 'Kilométrage' : 'العداد'}</p>
-              <p className="text-2xl font-black text-blue-700">{formatAmount(reservation.returnInspection.mileage)} km</p>
-            </div>
-            <div className="bg-green-50 rounded-lg p-4">
-              <p className="font-bold text-green-900">📏 {lang === 'fr' ? 'Distance' : 'المسافة'}</p>
-              <p className="text-2xl font-black text-green-700">
-                {reservation.returnInspection.mileage - (reservation.departureInspection?.mileage || 0)} km
-              </p>
-            </div>
-            <div className="bg-purple-50 rounded-lg p-4">
-              <p className="font-bold text-purple-900">🛢️ {lang === 'fr' ? 'Carburant' : 'الوقود'}</p>
-              <p className="text-2xl font-black text-purple-700">
-                {reservation.returnInspection.fuelLevel === 'full' ? 'PLEIN' :
-                 reservation.returnInspection.fuelLevel === 'half' ? '1/2' :
-                 reservation.returnInspection.fuelLevel === 'quarter' ? '1/4' :
-                 reservation.returnInspection.fuelLevel === 'eighth' ? '1/8' : 'VIDE'}
-              </p>
-            </div>
-            <div className="bg-orange-50 rounded-lg p-4">
-              <p className="font-bold text-orange-900">📍 {lang === 'fr' ? 'Localisation' : 'الموقع'}</p>
-              <p className="text-lg font-bold text-orange-700">{reservation.returnInspection.location}</p>
-            </div>
-            {reservation.returnInspection.signature && (
-              <div className="bg-indigo-50 rounded-lg p-4">
-                <p className="font-bold text-indigo-900">✍️ {lang === 'fr' ? 'Signature' : 'التوقيع'}</p>
-                <div className="mt-2">
-                  <img src={reservation.returnInspection.signature} alt="Client Signature" className="w-full h-16 object-contain border border-indigo-300 rounded" />
-                </div>
-              </div>
-            )}
+/* ══════════════════════════════════════════════════════════════════════════
+   ONGLET INSPECTIONS
+   ══════════════════════════════════════════════════════════════════════════ */
+
+const ChecklistReadOnly: React.FC<{ items: InspectionItem[]; T: Tr }> = ({ items, T }) => {
+  if (items.length === 0) {
+    return <p className="text-[12px] text-saas-text-muted">{T('Aucun point de contrôle enregistré.', 'لا توجد عناصر فحص مسجلة.')}</p>;
+  }
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {CHECK_GROUPS.map(g => {
+        const list = items.filter(i => groupOf(i) === g.key);
+        if (list.length === 0) return null;
+        const ok = list.filter(i => i.checked).length;
+        return (
+          <div key={g.key} className="ds-well p-3 space-y-2">
+            <p className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">
+              <span className="flex items-center gap-1.5"><g.icon size={12} className="text-saas-primary-via" /> {T(g.fr, g.ar)}</span>
+              <span className="ds-num">{ok}/{list.length}</span>
+            </p>
+            <ul className="space-y-1">
+              {list.map(item => (
+                <li key={item.id} className="flex items-center gap-2 text-[12px]">
+                  <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${item.checked ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                    {item.checked ? <Check size={10} /> : <XIcon size={10} />}
+                  </span>
+                  <span className={item.checked ? 'text-saas-text-main' : 'text-saas-text-muted'}>{item.name}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-
-          {/* Photos Gallery */}
-          <div className="space-y-4">
-            {(reservation.returnInspection.exteriorPhotos && reservation.returnInspection.exteriorPhotos.length > 0) && (
-              <div>
-                <h4 className="font-bold text-saas-text-main mb-3">📸 {lang === 'fr' ? 'Photos Extérieures' : 'الصور الخارجية'}</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {reservation.returnInspection.exteriorPhotos.map((photo, idx) => (
-                    <div key={`return-exterior-${idx}`} className="rounded-lg overflow-hidden border border-saas-border shadow-md">
-                      <img src={photo} alt={`Exterior ${idx + 1}`} className="w-full h-48 object-cover" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            
-            {(reservation.returnInspection.interiorPhotos && reservation.returnInspection.interiorPhotos.length > 0) && (
-              <div>
-                <h4 className="font-bold text-saas-text-main mb-3">🏎️ {lang === 'fr' ? 'Photos Intérieures' : 'الصور الداخلية'}</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {reservation.returnInspection.interiorPhotos.map((photo, idx) => (
-                    <div key={`return-interior-${idx}`} className="rounded-lg overflow-hidden border border-saas-border shadow-md">
-                      <img src={photo} alt={`Interior ${idx + 1}`} className="w-full h-48 object-cover" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-indigo-50 rounded-lg p-4">
-              <p className="font-bold text-indigo-900">📅 {lang === 'fr' ? 'Date & Heure' : 'التاريخ والوقت'}</p>
-              <p className="text-lg font-bold text-indigo-700">{reservation.returnInspection.date}</p>
-              <p className="text-sm text-indigo-600">{reservation.returnInspection.time}</p>
-            </div>
-          </div>
-
-          {/* Inspection Items */}
-          <div className="space-y-6">
-            {/* Security Items */}
-            <div>
-              <h4 className="font-bold text-saas-text-main mb-3">🛡️ {lang === 'fr' ? 'Sécurité' : 'الأمان'}</h4>
-              <div className="space-y-2">
-                {returnSecurityItems.map(item => (
-                  <div key={item.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-saas-border">
-                    <span className="font-bold capitalize text-saas-text-main">
-                      {item.name}
-                    </span>
-                    <div className="flex gap-2">
-                      <span className={`px-3 py-1 rounded font-bold text-sm ${item.checked ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
-                        {item.checked ? '✅' : '❌'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Equipment Items */}
-            <div>
-              <h4 className="font-bold text-saas-text-main mb-3">🔧 {lang === 'fr' ? 'Équipements' : 'المعدات'}</h4>
-              <div className="space-y-2">
-                {returnEquipmentItems.map(item => (
-                  <div key={item.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-saas-border">
-                    <span className="font-bold capitalize text-saas-text-main">
-                      {item.name}
-                    </span>
-                    <div className="flex gap-2">
-                      <span className={`px-3 py-1 rounded font-bold text-sm ${item.checked ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
-                        {item.checked ? '✅' : '❌'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Comfort & Cleanliness Items */}
-            <div>
-              <h4 className="font-bold text-saas-text-main mb-3">✨ {lang === 'fr' ? 'Confort & Propreté' : 'الراحة والنظافة'}</h4>
-              <div className="space-y-2">
-                {returnComfortItems.map(item => (
-                  <div key={item.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-saas-border">
-                    <span className="font-bold capitalize text-saas-text-main">
-                      {item.name}
-                    </span>
-                    <div className="flex gap-2">
-                      <span className={`px-3 py-1 rounded font-bold text-sm ${item.checked ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
-                        {item.checked ? '✅' : '❌'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <p className="text-saas-text-muted italic">{lang === 'fr' ? 'Aucune inspection de retour enregistrée' : 'لم يتم تسجيل فحص العودة'}</p>
-      )}
+        );
+      })}
     </div>
+  );
+};
+
+const InspectionPanel: React.FC<{
+  lang: Language;
+  kind: 'departure' | 'return';
+  inspection?: VehicleInspection;
+  /** Liste affichée si l'inspection n'a pas de points propres (retour). */
+  fallbackItems?: InspectionItem[];
+  departureMileage?: number;
+}> = ({ lang, kind, inspection, fallbackItems, departureMileage }) => {
+  const T = useT(lang);
+  const isDep = kind === 'departure';
+  const photos = [...(inspection?.exteriorPhotos || []), ...(inspection?.interiorPhotos || [])].filter(Boolean);
+  const items = inspection?.inspectionItems?.length ? inspection.inspectionItems : (fallbackItems || []);
+  const distance = !isDep && inspection && departureMileage != null ? inspection.mileage - departureMileage : null;
+
+  return (
+    <Section
+      title={isDep ? T('Départ — remise du véhicule', 'المغادرة — تسليم المركبة') : T('Retour — restitution', 'العودة — الإرجاع')}
+      icon={isDep ? KeyRound : Flag}
+      actions={inspection
+        ? <Badge tone="success" icon={Check}>{T('Effectuée', 'منجز')}</Badge>
+        : <Badge tone="neutral">{T('Non effectuée', 'غير منجز')}</Badge>}
+    >
+      <div className="p-4 sm:p-5 space-y-5">
+        {!inspection ? (
+          <p className="text-[13px] text-saas-text-muted">
+            {isDep
+              ? T('Aucune inspection de départ enregistrée.', 'لم يتم تسجيل فحص المغادرة.')
+              : T('Aucune inspection de retour enregistrée.', 'لم يتم تسجيل فحص العودة.')}
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="ds-well p-3">
+                <Fact icon={Gauge} label={T('Kilométrage', 'العداد')} value={`${formatAmount(inspection.mileage)} km`} />
+                {distance != null && (
+                  <p className="mt-1 text-[11px] text-saas-text-muted ds-num">+{formatAmount(distance)} km {T('parcourus', 'مقطوعة')}</p>
+                )}
+              </div>
+              <div className="ds-well p-3">
+                <Fact icon={Fuel} label={T('Carburant', 'الوقود')} value={fuelLabel(inspection.fuelLevel, T)} />
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-saas-border">
+                  <div className="h-full rounded-full bg-saas-primary-via" style={{ width: `${FUEL_LEVELS.find(f => f.value === inspection.fuelLevel)?.pct ?? 0}%` }} />
+                </div>
+              </div>
+              <div className="ds-well p-3"><Fact icon={MapPin} label={T('Lieu', 'المكان')} value={inspection.location} /></div>
+              <div className="ds-well p-3"><Fact icon={CalendarDays} label={T('Date & heure', 'التاريخ والوقت')} value={`${fmtDate(inspection.date)} · ${fmtTime(inspection.time)}`} /></div>
+            </div>
+
+            {photos.length > 0 && (
+              <div className="space-y-2">
+                <p className="ds-label flex items-center gap-1.5"><Camera size={12} /> {T('Photos', 'الصور')}</p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {photos.map((url, i) => (
+                    <a key={url + i} href={url} target="_blank" rel="noopener noreferrer" className="aspect-[4/3] overflow-hidden rounded-xl border border-saas-border bg-saas-bg">
+                      <img src={url} alt="" className="h-full w-full object-cover transition-transform duration-300 hover:scale-105" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <p className="ds-label flex items-center gap-1.5"><ClipboardCheck size={12} /> {T('Points de contrôle', 'نقاط الفحص')}</p>
+              <ChecklistReadOnly items={items} T={T} />
+            </div>
+
+            {(inspection.notes || inspection.signature) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {inspection.notes && (
+                  <div className="ds-well p-3">
+                    <p className="ds-label flex items-center gap-1.5"><StickyNote size={12} /> {T('Notes', 'ملاحظات')}</p>
+                    <p className="mt-1 text-[13px] text-saas-text-main whitespace-pre-line">{inspection.notes}</p>
+                  </div>
+                )}
+                {inspection.signature && (
+                  <div className="ds-well p-3">
+                    <p className="ds-label flex items-center gap-1.5"><PenLine size={12} /> {T('Signature du client', 'توقيع العميل')}</p>
+                    <img src={inspection.signature} alt="" className="mt-2 h-20 w-full rounded-lg bg-white object-contain" />
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </Section>
+  );
+};
+
+const InspectionsTab: React.FC<{ lang: Language; reservation: ReservationDetails }> = ({ lang, reservation }) => (
+  <div className="space-y-5">
+    <InspectionPanel lang={lang} kind="departure" inspection={reservation.departureInspection} />
+    <InspectionPanel
+      lang={lang}
+      kind="return"
+      inspection={reservation.returnInspection}
+      fallbackItems={reservation.departureInspection?.inspectionItems}
+      departureMileage={reservation.departureInspection?.mileage}
+    />
   </div>
 );
-};
-// Payments Tab Component
-const PaymentsTab: React.FC<{ lang: Language; reservation: ReservationDetails; canManage?: boolean; onAddPayment: () => void; onDeletePayment: (id: string) => void; onPrintPayment: (payment: Payment) => void }> = ({ lang, reservation, canManage = true, onAddPayment, onDeletePayment, onPrintPayment }) => {
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
 
-  // Include initial advance payment if not already in payments
-  const allPayments = [
-    ...(reservation.advancePayment > 0 && !reservation.payments.some(p => p.amount === reservation.advancePayment) ? [{
+/* ══════════════════════════════════════════════════════════════════════════
+   ONGLET PAIEMENTS
+   ══════════════════════════════════════════════════════════════════════════ */
+
+const PaymentsTab: React.FC<{
+  lang: Language;
+  reservation: ReservationDetails;
+  canManage?: boolean;
+  onAddPayment: () => void;
+  onDeletePayment: (payment: Payment) => Promise<void>;
+  onPrintPayment?: (payment: Payment) => void;
+}> = ({ lang, reservation, canManage = true, onAddPayment, onDeletePayment, onPrintPayment }) => {
+  const T = useT(lang);
+  const [toDelete, setToDelete] = useState<Payment | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const payments = reservation.payments || [];
+  const recorded = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  // Avance saisie avant que chaque paiement soit enregistré : la part non
+  // détaillée apparaît comme une ligne « avance initiale ».
+  const untracked = Math.max(0, (Number(reservation.advancePayment) || 0) - recorded);
+  const allPayments: Payment[] = [
+    ...(untracked > 0 ? [{
       id: 'initial',
-      amount: reservation.advancePayment,
+      reservationId: reservation.id,
+      amount: untracked,
       method: 'cash' as const,
-      date: reservation.createdAt?.split('T')[0] || new Date().toISOString().split('T')[0],
-      note: lang === 'fr' ? 'Paiement initial' : 'الدفعة الأولية'
+      date: reservation.createdAt?.split('T')[0] || '',
+      note: T('Avance initiale', 'الدفعة الأولية'),
+      createdAt: reservation.createdAt,
     }] : []),
-    ...reservation.payments
+    ...payments,
   ];
-
-  const handleDeleteClick = (paymentId: string) => {
-    setShowDeleteConfirm(paymentId);
-  };
-
-  const confirmDelete = () => {
-    if (showDeleteConfirm) {
-      onDeletePayment(showDeleteConfirm);
-      setShowDeleteConfirm(null);
-    }
-  };
 
   // Devise réglée par le client. Le dinar reste la référence : chaque montant est
   // affiché dans la devise de règlement, avec sa contre-valeur dans l'autre.
   const payInEur = reservation.paymentCurrency === 'EUR';
   const rate = reservation.euroRate || DEFAULT_EUR_RATE;
-  // Les montants euros négociés font foi ; à défaut on reconvertit le dinar au taux.
   const totalEur = reservation.totalPriceEur ?? dzdToEur(reservation.totalPrice, rate);
   const paidEur = reservation.advancePaymentEur ?? dzdToEur(reservation.advancePayment, rate);
   const remainingEur = reservation.remainingPaymentEur ?? dzdToEur(reservation.remainingPayment, rate);
-  const cautionDzd = reservation.cautionAmountDzd || reservation.deposit;
+  const cautionDzd = Number(reservation.cautionAmountDzd || reservation.deposit) || 0;
+  // Une caution nulle (désactivée à la création) n'est pas affichée.
+  const cautionOn = (typeof reservation.cautionEnabled === 'undefined' || reservation.cautionEnabled) && cautionDzd > 0;
+  const assuranceOn = !!(reservation as any).assuranceEnabled;
+  const assurancePct = Number((reservation as any).assurancePercentage) || 0;
 
-  /** Montant principal dans la devise de règlement + contre-valeur en second. */
-  const MoneyPair: React.FC<{ dzd: number; eur: number; className?: string }> = ({ dzd, eur, className = '' }) => (
-    <>
-      <p className={`text-2xl font-black ${className}`}>
-        {payInEur ? formatMoney(eur, 'EUR') : formatMoney(dzd, 'DZD')}
-      </p>
-      <p className="text-xs text-saas-text-muted mt-1">
-        ≈ {payInEur ? formatMoney(dzd, 'DZD') : formatMoney(eur, 'EUR')}
-      </p>
-    </>
-  );
+  const pair = (dzd: number, eur: number) => ({
+    main: payInEur ? formatMoney(eur, 'EUR') : formatMoney(dzd, 'DZD'),
+    alt: payInEur ? formatMoney(dzd, 'DZD') : formatMoney(eur, 'EUR'),
+  });
+
+  const tiles: { label: string; main: string; alt: string; tone: string }[] = [
+    { label: T('Montant total', 'المبلغ الإجمالي'), ...pair(reservation.totalPrice, totalEur), tone: 'text-saas-text-main' },
+    { label: T('Encaissé', 'المدفوع'), ...pair(reservation.advancePayment, paidEur), tone: 'text-emerald-400' },
+    { label: T('Reste à payer', 'المتبقي'), ...pair(reservation.remainingPayment, remainingEur), tone: (Number(reservation.remainingPayment) || 0) > 0 ? 'text-amber-400' : 'text-emerald-400' },
+  ];
+  if (cautionOn) {
+    tiles.push({
+      label: T('Caution', 'الضمان'),
+      // La caution a sa propre devise, indépendante de celle du règlement.
+      main: reservation.cautionCurrency === 'EUR' ? formatMoney(dzdToEur(cautionDzd, rate), 'EUR') : formatMoney(cautionDzd, 'DZD'),
+      alt: reservation.cautionCurrency === 'EUR' ? formatMoney(cautionDzd, 'DZD') : formatMoney(dzdToEur(cautionDzd, rate), 'EUR'),
+      tone: 'text-sky-400',
+    });
+  }
+
+  const confirmDelete = async () => {
+    if (!toDelete) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await onDeletePayment(toDelete);
+      setToDelete(null);
+    } catch (e: any) {
+      setError(e?.message || T('Suppression impossible.', 'تعذر الحذف.'));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
-  <div className="space-y-6">
-    {/* Payment Summary */}
-    <div className="glass-card p-6 border border-saas-border">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h3 className="text-xl font-black text-saas-text-main">
-          💰 {lang === 'fr' ? 'Détails Financiers' : 'التفاصيل المالية'}
-        </h3>
-        {/* Devise de règlement + taux appliqué */}
-        <div className="flex items-center gap-2">
-          <span className={`px-3 py-1 rounded-full text-sm font-black border ${
-            payInEur ? 'bg-blue-100 text-blue-800 border-blue-300'
-                     : 'bg-emerald-100 text-emerald-800 border-emerald-300'}`}>
-            {payInEur
-              ? `💶 ${lang === 'fr' ? 'Paiement en euros' : 'الدفع بالأورو'}`
-              : `💵 ${lang === 'fr' ? 'Paiement en dinars' : 'الدفع بالدينار'}`}
-          </span>
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
-            {rate.toLocaleString('fr-FR')} DA / €
-          </span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-lg p-4 text-center border border-saas-border">
-          <p className="text-sm text-saas-text-muted">{lang === 'fr' ? 'Montant Total' : 'المبلغ الإجمالي'}</p>
-          <MoneyPair dzd={reservation.totalPrice} eur={totalEur} className="text-saas-text-main" />
-        </div>
-        <div className="bg-green-50 rounded-lg p-4 text-center border border-green-200">
-          <p className="text-sm text-green-700">{lang === 'fr' ? 'Montant Payé' : 'المبلغ المدفوع'}</p>
-          <MoneyPair dzd={reservation.advancePayment} eur={paidEur} className="text-green-700" />
-        </div>
-        <div className="bg-orange-50 rounded-lg p-4 text-center border border-orange-200">
-          <p className="text-sm text-orange-700">{lang === 'fr' ? 'Reste à Payer' : 'المبلغ المتبقي'}</p>
-          <MoneyPair dzd={reservation.remainingPayment} eur={remainingEur} className="text-orange-700" />
-        </div>
-        <div className="bg-blue-50 rounded-lg p-4 text-center border border-blue-200">
-          {typeof reservation.cautionEnabled === 'undefined' || reservation.cautionEnabled ? (
-            <>
-              <p className="text-sm text-blue-700">{lang === 'fr' ? 'Caution' : 'الضمان'}</p>
-              {/* La caution a sa propre devise, indépendante de celle du règlement. */}
-              <p className="text-2xl font-black text-blue-700">
-                {reservation.cautionCurrency === 'EUR'
-                  ? formatMoney(dzdToEur(cautionDzd, rate), 'EUR')
-                  : formatMoney(cautionDzd, 'DZD')}
-              </p>
-              <p className="text-xs text-blue-600 mt-1">
-                ≈ {reservation.cautionCurrency === 'EUR'
-                  ? formatMoney(cautionDzd, 'DZD')
-                  : formatMoney(dzdToEur(cautionDzd, rate), 'EUR')}
-              </p>
-            </>
-          ) : null}
-        </div>
-        {(reservation as any).assuranceEnabled && (
-          <div className="bg-purple-50 rounded-lg p-4 text-center border border-purple-200">
-            <p className="text-sm text-purple-700">{lang === 'fr' ? 'Assurance' : 'التأمين'}</p>
-            <p className="text-2xl font-black text-purple-700">
-              {formatAmount(Math.round((reservation.totalPrice) * ((reservation as any).assurancePercentage || 0) / 100))} DA
-            </p>
-            <p className="text-xs text-purple-600 mt-1">({(reservation as any).assurancePercentage}%)</p>
+    <div className="space-y-5">
+      <Section
+        title={T('Situation financière', 'الوضعية المالية')}
+        icon={Wallet}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge tone={payInEur ? 'info' : 'success'}>{payInEur ? T('Règlement en euros', 'الدفع باليورو') : T('Règlement en dinars', 'الدفع بالدينار')}</Badge>
+            <Badge tone="neutral"><span className="ds-num" dir="ltr">{rate.toLocaleString('fr-FR')} DA/€</span></Badge>
           </div>
-        )}
-      </div>
-    </div>
-
-    {/* Payment History */}
-    <div className="glass-card border border-saas-border">
-      <div className="p-6 border-b border-saas-border">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xl font-black text-saas-text-main">
-            🧾 {lang === 'fr' ? 'Historique des Paiements' : 'سجل المدفوعات'}
-          </h3>
-          {(canManage) && (
-<button
-            onClick={onAddPayment}
-            className="btn-saas-primary"
-          >
-            <Plus className="w-4 h-4 inline mr-2" />
-            {lang === 'fr' ? 'Ajouter Paiement' : 'إضافة دفعة'}
-          </button>
-)}
-        </div>
-      </div>
-      <div className="p-6">
-        {allPayments.length > 0 ? (
-          <div className="space-y-4">
-            {allPayments.map((payment) => (
-              <div key={payment.id} className="flex items-center justify-between p-4 bg-saas-bg rounded-lg border border-saas-border">
-                <div className="flex items-center gap-4">
-                  <div className="bg-green-100 rounded-full p-2">
-                    <DollarSign className="w-5 h-5 text-green-600" />
-                  </div>
-                  <div>
-                    <p className="font-bold text-saas-text-main">
-                      {payInEur
-                        ? formatMoney(dzdToEur(payment.amount, rate), 'EUR')
-                        : formatMoney(payment.amount, 'DZD')}
-                      <span className="font-normal text-xs text-saas-text-muted ml-2">
-                        ≈ {payInEur ? formatMoney(payment.amount, 'DZD') : formatMoney(dzdToEur(payment.amount, rate), 'EUR')}
-                      </span>
-                    </p>
-                    <p className="text-sm text-saas-text-muted">{payment.date} • {payment.method === 'cash' ? (lang === 'fr' ? 'Espèces' : 'نقدي') : payment.method === 'card' ? (lang === 'fr' ? 'Carte' : 'بطاقة') : (lang === 'fr' ? 'Virement' : 'تحويل')}</p>
-                    {payment.note && <p className="text-xs text-saas-text-muted">{payment.note}</p>}
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => onPrintPayment(payment)}
-                    className="p-2 text-saas-primary-start hover:text-saas-primary-end transition-colors"
-                    title={lang === 'fr' ? 'Imprimer' : 'طباعة'}
-                  >
-                    <Printer className="w-4 h-4" />
-                  </button>
-                  {canManage && payment.id !== 'initial' && (
-                    <button
-                      onClick={() => handleDeleteClick(payment.id)}
-                      className="p-2 text-red-600 hover:text-red-800 transition-colors"
-                      title={lang === 'fr' ? 'Supprimer' : 'حذف'}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-saas-text-muted italic text-center py-8">
-            {lang === 'fr' ? 'Aucun paiement enregistré' : 'لم يتم تسجيل أي دفعات'}
-          </p>
-        )}
-      </div>
-    </div>
-
-    {/* Delete Confirmation Modal */}
-    {showDeleteConfirm && (
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+        }
       >
-        <motion.div
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.9, opacity: 0 }}
-          className="glass-card max-w-sm w-full p-6 border border-saas-border"
-        >
-          <h3 className="text-lg font-black text-saas-text-main mb-4">
-            ⚠️ {lang === 'fr' ? 'Confirmer la Suppression' : 'تأكيد الحذف'}
-          </h3>
-          <p className="text-saas-text-muted mb-6">
-            {lang === 'fr' ? 'Êtes-vous sûr de vouloir supprimer ce paiement ?' : 'هل أنت متأكد من حذف هذه الدفعة؟'}
-          </p>
-          <div className="flex gap-3">
-            <button
-              onClick={() => setShowDeleteConfirm(null)}
-              className="flex-1 bg-saas-bg hover:bg-saas-secondary-start/10 text-saas-text-muted font-bold py-2 px-4 rounded-lg border border-saas-border hover:border-saas-secondary-start/20 transition-all"
-            >
-              {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-            </button>
-            <button
-              onClick={confirmDelete}
-              className="flex-1 btn-saas-danger"
-            >
-              🗑️ {lang === 'fr' ? 'Supprimer' : 'حذف'}
-            </button>
-          </div>
-        </motion.div>
-      </motion.div>
-    )}
-  </div>
-);
+        <div className="p-4 sm:p-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {tiles.map(t => (
+            <div key={t.label} className="ds-well p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{t.label}</p>
+              <p className={`mt-1 font-display text-lg sm:text-xl font-bold ds-num ${t.tone}`}>{t.main}</p>
+              <p className="text-[11px] text-saas-text-muted ds-num">≈ {t.alt}</p>
+            </div>
+          ))}
+          {assuranceOn && (
+            <div className="ds-well p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Assurance', 'التأمين')} ({assurancePct}%)</p>
+              <p className="mt-1 font-display text-lg sm:text-xl font-bold ds-num text-violet-400">
+                {formatAmount(Math.round(reservation.totalPrice * assurancePct / 100))} DA
+              </p>
+            </div>
+          )}
+        </div>
+      </Section>
+
+      <Section
+        title={T('Historique des paiements', 'سجل المدفوعات')}
+        icon={Receipt}
+        actions={canManage ? (
+          <Button size="sm" variant="primary" icon={Plus} onClick={onAddPayment}>
+            {T('Ajouter', 'إضافة')}
+          </Button>
+        ) : undefined}
+      >
+        <div className="p-2 sm:p-3">
+          {error && <div className="p-2"><Notice tone="error">{error}</Notice></div>}
+          {allPayments.length === 0 ? (
+            <p className="py-10 text-center text-[13px] text-saas-text-muted">{T('Aucun paiement enregistré.', 'لم يتم تسجيل أي دفعة.')}</p>
+          ) : (
+            <ul className="divide-y divide-saas-border">
+              {allPayments.map(p => {
+                const m = METHODS[p.method] || METHODS.cash;
+                return (
+                  <li key={p.id} className="flex items-center gap-3 px-2 sm:px-3 py-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+                      <Banknote size={16} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-display text-[15px] font-bold text-saas-text-main ds-num">
+                        {payInEur ? formatMoney(dzdToEur(p.amount, rate), 'EUR') : formatMoney(p.amount, 'DZD')}
+                        <span className="ms-2 text-[11px] font-normal text-saas-text-muted">
+                          ≈ {payInEur ? formatMoney(p.amount, 'DZD') : formatMoney(dzdToEur(p.amount, rate), 'EUR')}
+                        </span>
+                      </p>
+                      <p className="truncate text-[12px] text-saas-text-muted">
+                        {p.date ? fmtDate(p.date) : '—'} · {T(m.fr, m.ar)}{p.note ? ` · ${p.note}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onPrintPayment && (
+                        <ActionIcon icon={Printer} tone="print" label={T('Imprimer le reçu', 'طباعة الإيصال')} onClick={() => onPrintPayment(p)} />
+                      )}
+                      {canManage && p.id !== 'initial' && (
+                        <ActionIcon icon={Trash2} tone="delete" label={T('Supprimer', 'حذف')} onClick={() => setToDelete(p)} />
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </Section>
+
+      <ConfirmDialog
+        open={!!toDelete}
+        onClose={() => !deleting && setToDelete(null)}
+        onConfirm={confirmDelete}
+        loading={deleting}
+        title={T('Supprimer ce paiement ?', 'حذف هذه الدفعة؟')}
+        message={T(
+          'Le montant sera retiré de l’encaissé et ajouté au reste à payer.',
+          'سيُخصم المبلغ من المدفوع ويُضاف إلى المتبقي.',
+        )}
+        confirmLabel={T('Supprimer', 'حذف')}
+        cancelLabel={T('Annuler', 'إلغاء')}
+      />
+    </div>
+  );
 };
 
-// Financial Tab Component
-const FinancialTab: React.FC<{ lang: Language; reservation: ReservationDetails }> = ({ lang, reservation }) => (
-  <div className="space-y-6">
-    {/* Pricing Breakdown */}
-    <div className="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-      <h3 className="text-xl font-black text-slate-900 mb-6">
-        💰 {lang === 'fr' ? 'Décomposition du Tarif' : 'تفصيل الأسعار'}
-      </h3>
-      <div className="space-y-4">
-        <div className="flex justify-between items-center py-2 border-b border-slate-200">
-          <span className="font-bold">{lang === 'fr' ? 'Location de base' : 'التأجير الأساسي'}</span>
-          <span className="font-bold">{formatAmount(reservation.totalPrice - reservation.additionalFees)} DA</span>
-        </div>
-        {(reservation.additionalServices || []).filter((service: any) => !isAgencyDeliveryService(service)).map((service: any) => (
-          <div key={service.id} className="flex justify-between items-center py-2 border-b border-slate-200">
-            <span>🛎️ {service.name || service.service_name}</span>
-            <span>{formatAmount(Number(service.price))} DA</span>
-          </div>
-        ))}
-        {getReservationDeliveryLines(reservation.additionalServices).map(line => (
-          <div key={line.leg} className="flex justify-between items-center py-2 border-b border-slate-200 text-sky-800">
-            <span>
-              🚚 {deliveryLegLabel(line.leg, lang)}
-              {line.label.includes(' — ') && (
-                <span className="text-slate-400 text-sm ml-1">({line.label.split(' — ')[1]})</span>
-              )}
-            </span>
-            <span className="font-bold">{formatAmount(line.amount)} DA</span>
-          </div>
-        ))}
-        {(reservation.protectionAssurance || reservation.protectionAssuranceName) && (
-          <div className="flex justify-between items-center py-2 border-b border-slate-200">
-            <span>🛡️ {reservation.protectionAssurance?.name || reservation.protectionAssuranceName}
-              {reservation.protectionAssurancePrice != null && reservation.totalDays > 0 && (
-                <span className="text-slate-400 text-sm ml-1">
-                  ({formatAmount(reservation.protectionAssurancePrice)} DA/{lang === 'fr' ? 'j' : 'ي'} × {reservation.totalDays})
-                </span>
-              )}
-            </span>
-            <span>{formatAmount(Math.round((reservation.protectionAssurancePrice || 0) * (reservation.totalDays || 0)))} DA</span>
-          </div>
-        )}
-        {(reservation.deliveryFee || 0) > 0 && (
-          <div className={`flex justify-between items-center py-2 border-b border-slate-200 ${
-            reservation.deliveryFeePayer === 'owner' ? 'text-green-700' : ''
-          }`}>
-            <span>
-              🚚 {lang === 'fr' ? 'Frais de livraison' : 'رسوم التوصيل'}
-              <span className="text-slate-400 text-sm ml-1">
+/* ══════════════════════════════════════════════════════════════════════════
+   ONGLET DÉTAIL DU PRIX
+   ══════════════════════════════════════════════════════════════════════════ */
+
+const FinancialTab: React.FC<{ lang: Language; reservation: ReservationDetails }> = ({ lang, reservation }) => {
+  const T = useT(lang);
+  const services = (reservation.additionalServices || []).filter((s: any) => !isAgencyDeliveryService(s));
+  const deliveryLines = getReservationDeliveryLines(reservation.additionalServices);
+  const protectionName = reservation.protectionAssurance?.name || reservation.protectionAssuranceName;
+  const cautionDzd = Number((reservation as any).cautionAmountDzd || reservation.deposit) || 0;
+  const cautionOn = (typeof reservation.cautionEnabled === 'undefined' || reservation.cautionEnabled) && cautionDzd > 0;
+  const euroRate = (reservation as any).euroRate;
+  const assuranceOn = !!(reservation as any).assuranceEnabled;
+  const assurancePct = Number((reservation as any).assurancePercentage) || 0;
+
+  // Le total enregistré inclut déjà services, livraison facturée au client et
+  // assurance de protection : la location de base est ce qui reste une fois ces
+  // lignes retirées, pour que la décomposition retombe exactement sur le total.
+  const ownerPaysDelivery = reservation.deliveryFeePayer === 'owner';
+  const protectionCost = protectionName
+    ? Math.round((reservation.protectionAssurancePrice || 0) * (reservation.totalDays || 0))
+    : 0;
+  const extrasTotal =
+    services.reduce((sum: number, s: any) => sum + (Number(s.price) || 0), 0)
+    + (ownerPaysDelivery ? 0 : deliveryLines.reduce((sum, l) => sum + (Number(l.amount) || 0), 0))
+    + protectionCost
+    + (ownerPaysDelivery ? 0 : Number(reservation.deliveryFee) || 0);
+  const basePrice = Math.max(0, (Number(reservation.totalPrice) || 0) - extrasTotal);
+  const closureFees = Number(reservation.additionalFees) || 0;
+
+  return (
+    <div className="space-y-5">
+      <Section title={T('Décomposition du tarif', 'تفصيل السعر')} icon={Calculator}>
+        <div className="px-4 sm:px-5 py-2">
+          <Line
+            label={<>{T('Location de base', 'الكراء الأساسي')}{reservation.tvaApplied && <span className="ms-1 opacity-70">({T('TVA incluse', 'شامل الضريبة')})</span>}</>}
+            value={`${formatAmount(basePrice)} DA`}
+          />
+          {services.map((s: any) => (
+            <Line
+              key={s.id}
+              label={<>{s.name || s.service_name}{s.driver_id && Number(s.driver_caution) > 0 && (
+                <span className="ms-1 opacity-70">({T('caution chauffeur', 'ضمان السائق')} : {formatAmount(Number(s.driver_caution))} DA)</span>
+              )}</>}
+              value={`${formatAmount(Number(s.price) || 0)} DA`}
+            />
+          ))}
+          {deliveryLines.map(line => (
+            <Line
+              key={line.leg}
+              tone={ownerPaysDelivery ? 'success' : undefined}
+              strike={ownerPaysDelivery}
+              label={<>{deliveryLegLabel(line.leg, lang)}{line.label.includes(' — ') && <span className="ms-1 opacity-70">({line.label.split(' — ')[1]})</span>}</>}
+              value={`${formatAmount(line.amount)} DA`}
+            />
+          ))}
+          {protectionName && (
+            <Line
+              label={<>{protectionName}{reservation.protectionAssurancePrice != null && reservation.totalDays > 0 && (
+                <span className="ms-1 opacity-70">({formatAmount(reservation.protectionAssurancePrice)} DA/{T('j', 'ي')} × {reservation.totalDays})</span>
+              )}</>}
+              value={`${formatAmount(protectionCost)} DA`}
+            />
+          )}
+          {(reservation.deliveryFee || 0) > 0 && (
+            <Line
+              tone={reservation.deliveryFeePayer === 'owner' ? 'success' : undefined}
+              strike={reservation.deliveryFeePayer === 'owner'}
+              label={<>{T('Frais de livraison', 'رسوم التوصيل')} <span className="opacity-70">
                 {reservation.deliveryFeePayer === 'owner'
-                  ? (lang === 'fr' ? '(à la charge du propriétaire — non facturés)' : '(على عاتق المالك — غير مفوترة)')
-                  : (lang === 'fr' ? '(à la charge du client)' : '(على عاتق العميل)')}
-              </span>
-            </span>
-            <span className={reservation.deliveryFeePayer === 'owner' ? 'line-through' : ''}>
-              {formatAmount(reservation.deliveryFee || 0)} DA
-            </span>
-          </div>
-        )}
-        {reservation.excessMileage > 0 && (
-          <div className="flex justify-between items-center py-2 border-b border-slate-200 text-red-600">
-            <span>{lang === 'fr' ? 'Kilométrage excédentaire' : 'عداد الكيلومترات الزائد'}</span>
-            <span>{formatAmount(reservation.excessMileage)} DA</span>
-          </div>
-        )}
-        {reservation.missingFuel > 0 && (
-          <div className="flex justify-between items-center py-2 border-b border-slate-200 text-red-600">
-            <span>{lang === 'fr' ? 'Carburant manquant' : 'الوقود المفقود'}</span>
-            <span>{formatAmount(reservation.missingFuel)} DA</span>
-          </div>
-        )}
-        <div className="flex justify-between items-center py-4 border-t-2 border-slate-300 text-lg font-black">
-          <span>{lang === 'fr' ? 'TOTAL GÉNÉRAL' : 'المجموع الكلي'}</span>
-          <span>{formatAmount(reservation.totalPrice + reservation.additionalFees)} DA</span>
+                  ? T('(à la charge du propriétaire — non facturés)', '(على عاتق المالك — غير مفوترة)')
+                  : T('(à la charge du client)', '(على عاتق العميل)')}
+              </span></>}
+              value={`${formatAmount(reservation.deliveryFee || 0)} DA`}
+            />
+          )}
+          {(reservation.excessMileage || 0) > 0 && (
+            <Line tone="danger" label={T('Kilométrage excédentaire', 'الكيلومترات الزائدة')} value={`${formatAmount(reservation.excessMileage || 0)} DA`} />
+          )}
+          {(reservation.missingFuel || 0) > 0 && (
+            <Line tone="danger" label={T('Carburant manquant', 'الوقود الناقص')} value={`${formatAmount(reservation.missingFuel || 0)} DA`} />
+          )}
         </div>
-      </div>
-    </div>
-
-    {/* Caution & Assurance Information */}
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-      {/* Caution */}
-      {typeof reservation.cautionEnabled === 'undefined' || reservation.cautionEnabled ? (
-        <div className="bg-blue-50 rounded-2xl shadow-lg p-6 border border-blue-200">
-          <h3 className="text-lg font-black text-blue-900 mb-4">🔐 {lang === 'fr' ? 'Caution' : 'الضمان'}</h3>
-          <div className="space-y-3">
-            <div className="flex justify-between items-center py-2 border-b border-blue-200">
-              <span className="text-blue-700 font-bold">{lang === 'fr' ? 'Montant (DA):' : 'المبلغ (DA):'}</span>
-              <span className="font-black text-blue-900">{formatAmount((reservation as any).cautionAmountDzd || reservation.deposit)} DA</span>
-            </div>
-            {(reservation as any).cautionCurrency === 'EUR' && (reservation as any).euroRate && (
-              <>
-                <div className="flex justify-between items-center py-2 border-b border-blue-200">
-                  <span className="text-blue-700 font-bold">{lang === 'fr' ? 'Montant (EUR):' : 'المبلغ (EUR):'}</span>
-                  <span className="font-black text-blue-900">
-                    {(Math.round(((reservation as any).cautionAmountDzd || reservation.deposit) / (reservation as any).euroRate * 100) / 100).toFixed(2)} €
-                  </span>
-                </div>
-                <div className="flex justify-between items-center py-2">
-                  <span className="text-blue-700 text-sm">{lang === 'fr' ? 'Taux de change:' : 'سعر الصرف:'}</span>
-                  <span className="text-blue-900 text-sm font-bold">{(reservation as any).euroRate} DA/€</span>
-                </div>
-              </>
-            )}
-          </div>
+        <div className="flex items-center justify-between gap-4 border-t border-saas-border bg-saas-bg px-4 sm:px-5 py-3.5">
+          <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-saas-text-muted">{T('Total général', 'المجموع الكلي')}</span>
+          <span className="font-display text-xl font-bold text-saas-text-main ds-num">{formatAmount((Number(reservation.totalPrice) || 0) + closureFees)} DA</span>
         </div>
-      ) : null}
+      </Section>
 
-      {/* Assurance Serenity */}
-      {(reservation as any).assuranceEnabled && (
-        <div className="bg-purple-50 rounded-2xl shadow-lg p-6 border border-purple-200">
-          <h3 className="text-lg font-black text-purple-900 mb-4">🛡️ {lang === 'fr' ? 'Assurance Serenity' : 'تأمين Serenity'}</h3>
-          <div className="space-y-3">
-            <div className="flex justify-between items-center py-2 border-b border-purple-200">
-              <span className="text-purple-700 font-bold">{lang === 'fr' ? 'Pourcentage:' : 'النسبة:'}</span>
-              <span className="font-black text-purple-900">{(reservation as any).assurancePercentage || 0}%</span>
-            </div>
-            <div className="flex justify-between items-center py-2">
-              <span className="text-purple-700 font-bold">{lang === 'fr' ? 'Montant:' : 'المبلغ:'}</span>
-              <span className="font-black text-purple-900">{formatAmount(Math.round((reservation.totalPrice) * ((reservation as any).assurancePercentage || 0) / 100))} DA</span>
-            </div>
-          </div>
+      {(cautionOn || assuranceOn) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {cautionOn && (
+            <Section title={T('Caution', 'الضمان')} icon={Lock}>
+              <div className="px-4 sm:px-5 py-2">
+                <Line label={T('Montant (DA)', 'المبلغ (دج)')} value={`${formatAmount(cautionDzd)} DA`} />
+                {(reservation as any).cautionCurrency === 'EUR' && euroRate && (
+                  <>
+                    <Line label={T('Montant (EUR)', 'المبلغ (يورو)')} value={`${(Math.round(cautionDzd / euroRate * 100) / 100).toFixed(2)} €`} />
+                    <Line label={T('Taux de change', 'سعر الصرف')} value={`${euroRate} DA/€`} />
+                  </>
+                )}
+              </div>
+            </Section>
+          )}
+          {assuranceOn && (
+            <Section title={T('Assurance', 'التأمين')} icon={ShieldCheck}>
+              <div className="px-4 sm:px-5 py-2">
+                <Line label={T('Pourcentage', 'النسبة')} value={`${assurancePct}%`} />
+                <Line label={T('Montant', 'المبلغ')} value={`${formatAmount(Math.round(reservation.totalPrice * assurancePct / 100))} DA`} />
+              </div>
+            </Section>
+          )}
         </div>
       )}
-    </div>
 
-    {/* Assurance de protection sélectionnée (forfait + éléments) */}
-    {(reservation.protectionAssurance || reservation.protectionAssuranceName) && (
-      <div className="bg-red-50 rounded-2xl shadow-lg p-6 border border-red-200">
-        <h3 className="text-lg font-black text-red-900 mb-4">🛡️ {lang === 'fr' ? 'Assurance de Protection' : 'تأمين الحماية'}</h3>
-        <div className="flex justify-between items-center py-2 border-b border-red-200 mb-3">
-          <span className="font-black text-slate-900">{reservation.protectionAssurance?.name || reservation.protectionAssuranceName}</span>
-          <span className="font-black text-red-700">
-            {formatAmount(reservation.protectionAssurancePrice || reservation.protectionAssurance?.pricePerDay || 0)} DA/{lang === 'fr' ? 'jour' : 'يوم'}
-          </span>
+      {protectionName && (
+        <Section
+          title={T('Assurance de protection', 'تأمين الحماية')}
+          icon={ShieldCheck}
+          actions={<Badge tone="primary">
+            {formatAmount(reservation.protectionAssurancePrice || reservation.protectionAssurance?.pricePerDay || 0)} DA/{T('jour', 'يوم')}
+          </Badge>}
+        >
+          <div className="p-4 sm:p-5 space-y-3">
+            <p className="font-display text-base font-bold text-saas-text-main">{protectionName}</p>
+            {reservation.protectionAssurance && reservation.protectionAssurance.items.length > 0 ? (
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {reservation.protectionAssurance.items.map(item => (
+                  <li key={item.linkId || item.itemId} className="flex items-center gap-2 text-[13px]">
+                    <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${item.status ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                      {item.status ? <Check size={10} /> : <XIcon size={10} />}
+                    </span>
+                    <span className={item.status ? 'text-saas-text-main' : 'text-saas-text-muted line-through'}>{item.name}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[12px] text-saas-text-muted">{T('Détail des éléments indisponible.', 'تفاصيل العناصر غير متوفرة.')}</p>
+            )}
+          </div>
+        </Section>
+      )}
+    </div>
+  );
+};
+
+/* ══════════════════════════════════════════════════════════════════════════
+   FENÊTRE : ENCAISSER UN PAIEMENT
+   ══════════════════════════════════════════════════════════════════════════ */
+
+const PaymentModal: React.FC<{
+  lang: Language;
+  reservation: ReservationDetails;
+  onClose: () => void;
+  onSave: (draft: { amount: number; method: Payment['method']; note?: string; date: string }) => Promise<void>;
+}> = ({ lang, reservation, onClose, onSave }) => {
+  const T = useT(lang);
+  const remaining = Number(reservation.remainingPayment) || 0;
+  const [amount, setAmount] = useState(remaining > 0 ? String(remaining) : '');
+  const [method, setMethod] = useState<Payment['method']>('cash');
+  const [date, setDate] = useState(localISODate());
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const value = parseFloat(amount) || 0;
+  const after = Math.max(0, remaining - value);
+  const tooMuch = remaining > 0 && value > remaining;
+
+  const submit = async () => {
+    if (value <= 0) {
+      setError(T('Saisissez un montant supérieur à 0.', 'أدخل مبلغًا أكبر من 0.'));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({ amount: value, method, note: note.trim() || undefined, date });
+      onClose();
+    } catch (e: any) {
+      setError(`${T("Le paiement n'a pas pu être enregistré", 'تعذر تسجيل الدفعة')} : ${e?.message || e}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      dismissable={!saving}
+      size="md"
+      icon={Banknote}
+      tone="success"
+      title={T('Encaisser un paiement', 'تحصيل دفعة')}
+      subtitle={`${reservation.client?.firstName || ''} ${reservation.client?.lastName || ''}`.trim()}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>{T('Annuler', 'إلغاء')}</Button>
+          <Button variant="success" icon={Check} loading={saving} onClick={submit} disabled={value <= 0}>
+            {T('Enregistrer', 'حفظ')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="ds-well grid grid-cols-2 divide-x divide-saas-border rtl:divide-x-reverse">
+          <div className="p-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Reste à payer', 'المتبقي')}</p>
+            <p className="font-display text-lg font-bold text-saas-text-main ds-num">{formatAmount(remaining)} DA</p>
+          </div>
+          <div className="p-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Après paiement', 'بعد الدفع')}</p>
+            <p className={`font-display text-lg font-bold ds-num ${after === 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{formatAmount(after)} DA</p>
+          </div>
         </div>
-        {reservation.protectionAssurance && reservation.protectionAssurance.items.length > 0 ? (
-          <ul className="space-y-1.5">
-            {reservation.protectionAssurance.items.map((item) => (
-              <li key={item.linkId || item.itemId} className="flex items-center gap-2 text-sm">
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${
-                  item.status ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'
-                }`}>
-                  {item.status ? '✓' : '✕'}
-                </span>
-                <span className={item.status ? 'text-slate-700' : 'text-slate-400 line-through'}>{item.name}</span>
-              </li>
+
+        <Field
+          label={T('Montant (DA)', 'المبلغ (دج)')}
+          required
+          hint={tooMuch ? T('Supérieur au reste à payer.', 'أكبر من المبلغ المتبقي.') : undefined}
+        >
+          <Input type="number" min={0} step={100} value={amount} onChange={e => setAmount(e.target.value)} placeholder="0" dir="ltr" />
+        </Field>
+        {remaining > 0 && (
+          <div className="flex flex-wrap gap-2 -mt-2">
+            {[remaining, Math.round(remaining / 2)].filter((v, i, a) => v > 0 && a.indexOf(v) === i).map(v => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setAmount(String(v))}
+                className="rounded-lg border border-saas-border bg-saas-bg px-2.5 py-1 text-[11px] font-semibold text-saas-text-muted hover:text-saas-text-main hover:border-saas-primary-via/50 ds-num"
+              >
+                {v === remaining ? T('Tout régler', 'تسوية الكل') : T('La moitié', 'النصف')} · {formatAmount(v)} DA
+              </button>
             ))}
-          </ul>
-        ) : (
-          <p className="text-slate-500 text-sm italic">{lang === 'fr' ? 'Détail des éléments indisponible' : 'تفاصيل العناصر غير متوفرة'}</p>
+          </div>
         )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={T('Méthode', 'الطريقة')}>
+            <Select value={method} onChange={e => setMethod(e.target.value as Payment['method'])}>
+              {Object.entries(METHODS).map(([k, v]) => <option key={k} value={k}>{T(v.fr, v.ar)}</option>)}
+            </Select>
+          </Field>
+          <Field label={T('Date', 'التاريخ')}>
+            <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
+          </Field>
+        </div>
+
+        <Field label={T('Note', 'ملاحظة')}>
+          <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder={T('Optionnel', 'اختياري')} />
+        </Field>
+
+        {error && <Notice tone="error">{error}</Notice>}
       </div>
-    )}
+    </Modal>
+  );
+};
+
+/* ══════════════════════════════════════════════════════════════════════════
+   BLOCS PARTAGÉS : CARBURANT ET CHECK-LIST
+   ══════════════════════════════════════════════════════════════════════════ */
+
+export const FuelPicker: React.FC<{ value: FuelLevel; onChange: (v: FuelLevel) => void; T: Tr }> = ({ value, onChange, T }) => (
+  <div role="radiogroup" className="grid grid-cols-5 gap-1.5">
+    {FUEL_LEVELS.map(level => {
+      const active = value === level.value;
+      return (
+        <button
+          key={level.value}
+          type="button"
+          role="radio"
+          aria-checked={active}
+          onClick={() => onChange(level.value)}
+          className={`ds-check-card ds-check-primary !flex-col !gap-1 !px-1 !py-2.5 text-center ${active ? 'ds-check-card-on' : ''}`}
+        >
+          <span className="relative block h-1.5 w-full overflow-hidden rounded-full bg-saas-border">
+            <span className="absolute inset-y-0 start-0 rounded-full bg-saas-primary-via" style={{ width: `${level.pct}%` }} />
+          </span>
+          <span className={`text-[12px] font-bold ${active ? 'text-saas-text-main' : 'text-saas-text-muted'}`}>{T(level.fr, level.ar)}</span>
+        </button>
+      );
+    })}
   </div>
 );
 
-// Modal Components
-const PaymentModal: React.FC<{ lang: Language; reservation: ReservationDetails; onClose: () => void; onAddPayment: (payment: Payment) => void }> = ({ lang, reservation, onClose, onAddPayment }) => {
-  const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState<'cash' | 'card' | 'transfer'>('cash');
-  const [note, setNote] = useState('');
-
-  const paymentAmount = parseFloat(amount) || 0;
-  const newRemaining = Math.max(0, reservation.remainingPayment - paymentAmount);
-
-  const handleSave = () => {
-    if (paymentAmount <= 0) return;
-    
-    const newPayment: Payment = {
-      id: `payment-${Date.now()}`,
-      reservationId: reservation.id,
-      amount: paymentAmount,
-      method,
-      date: new Date().toISOString().split('T')[0],
-      createdAt: new Date().toISOString(),
-      note: note || undefined
-    };
-
-    onAddPayment(newPayment);
-    onClose();
-  };
+const ChecklistEditor: React.FC<{
+  items: InspectionItem[];
+  onChange: (items: InspectionItem[]) => void;
+  T: Tr;
+  loading?: boolean;
+}> = ({ items, onChange, T, loading }) => {
+  const toggle = (id: string) => onChange(items.map(i => (i.id === id ? { ...i, checked: !i.checked } : i)));
+  const setAll = (checked: boolean) => onChange(items.map(i => ({ ...i, checked })));
+  const ok = items.filter(i => i.checked).length;
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+    <Section
+      title={T('Points de contrôle', 'نقاط الفحص')}
+      icon={ClipboardCheck}
+      actions={items.length > 0 ? (
+        <div className="flex items-center gap-1.5">
+          <Badge tone={ok === items.length ? 'success' : 'warning'}><span className="ds-num">{ok}/{items.length}</span></Badge>
+          <Button size="xs" variant="outline" icon={Check} onClick={() => setAll(true)}>{T('Tout conforme', 'الكل مطابق')}</Button>
+          <Button size="xs" variant="ghost" onClick={() => setAll(false)}>{T('Réinitialiser', 'إعادة')}</Button>
+        </div>
+      ) : undefined}
     >
-      <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.9, opacity: 0 }}
-        className="glass-card max-w-md w-full p-6 border border-saas-border"
-      >
-        <h3 className="text-xl font-black text-saas-text-main mb-6">
-          💳 {lang === 'fr' ? 'Ajouter un Paiement' : 'إضافة دفعة'}
-        </h3>
-
-        <div className="space-y-4">
-          <div className="bg-gradient-to-r from-saas-primary-start/10 to-saas-primary-end/10 rounded-xl p-4 border border-saas-primary-start/20">
-            <div className="flex justify-between items-center mb-2">
-              <span className="font-bold text-saas-text-main">{lang === 'fr' ? 'Reste à payer:' : 'المبلغ المتبقي:'}</span>
-              <span className="font-black text-saas-text-main">{formatAmount(reservation.remainingPayment)} DA</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="font-bold text-saas-text-main">{lang === 'fr' ? 'Après paiement:' : 'بعد الدفع:'}</span>
-              <span className={`font-black ${newRemaining === 0 ? 'text-green-600' : 'text-orange-600'}`}>{formatAmount(newRemaining)} DA</span>
-            </div>
+      <div className="p-4 sm:p-5">
+        {loading ? (
+          <p className="text-[13px] text-saas-text-muted">{T('Chargement de la check-list…', 'جارٍ تحميل قائمة الفحص…')}</p>
+        ) : items.length === 0 ? (
+          <p className="text-[13px] text-saas-text-muted">{T('Aucun point de contrôle disponible.', 'لا توجد عناصر فحص متاحة.')}</p>
+        ) : (
+          <div className="space-y-4">
+            {CHECK_GROUPS.map(g => {
+              const list = items.filter(i => groupOf(i) === g.key);
+              if (list.length === 0) return null;
+              return (
+                <div key={g.key} className="space-y-2">
+                  <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">
+                    <g.icon size={12} className="text-saas-primary-via" /> {T(g.fr, g.ar)}
+                    <span className="ms-auto ds-num">{list.filter(i => i.checked).length}/{list.length}</span>
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {list.map(item => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={item.checked}
+                        onClick={() => toggle(item.id)}
+                        className={`ds-check-card ${item.checked ? 'ds-check-card-on ds-check-success' : ''} !py-2.5 text-start`}
+                      >
+                        <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                          item.checked ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-saas-border text-transparent'
+                        }`}>
+                          <Check size={12} />
+                        </span>
+                        <span className={`text-[13px] font-semibold ${item.checked ? 'text-saas-text-main' : 'text-saas-text-muted'}`}>{item.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-
-          <div>
-            <label className="block font-bold text-saas-text-main mb-2">
-              💰 {lang === 'fr' ? 'Montant' : 'المبلغ'}
-            </label>
-            <input
-              type="number"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="w-full p-3 border border-saas-border rounded-lg focus:ring-2 focus:ring-saas-primary-start focus:border-transparent"
-              placeholder="0"
-              min="0"
-              max={reservation.remainingPayment}
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-saas-text-main mb-2">
-              💳 {lang === 'fr' ? 'Méthode de paiement' : 'طريقة الدفع'}
-            </label>
-            <select
-              value={method}
-              onChange={(e) => setMethod(e.target.value as any)}
-              className="w-full p-3 border border-saas-border rounded-lg focus:ring-2 focus:ring-saas-primary-start focus:border-transparent"
-            >
-              <option value="cash">{lang === 'fr' ? 'Espèces' : 'نقدي'}</option>
-              <option value="card">{lang === 'fr' ? 'Carte' : 'بطاقة'}</option>
-              <option value="transfer">{lang === 'fr' ? 'Virement' : 'تحويل'}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-saas-text-main mb-2">
-              📝 {lang === 'fr' ? 'Note (Optionnel)' : 'ملاحظة (اختياري)'}
-            </label>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              className="w-full p-3 border border-saas-border rounded-lg focus:ring-2 focus:ring-saas-primary-start focus:border-transparent"
-              rows={2}
-              placeholder={lang === 'fr' ? 'Détails supplémentaires...' : 'تفاصيل إضافية...'}
-            />
-          </div>
-        </div>
-
-        <div className="flex gap-3 mt-6">
-          <button
-            onClick={onClose}
-            className="flex-1 bg-saas-bg hover:bg-saas-secondary-start/10 text-saas-text-muted font-bold py-3 px-4 rounded-lg border border-saas-border hover:border-saas-secondary-start/20 transition-all"
-          >
-            {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={paymentAmount <= 0}
-            className="flex-1 btn-saas-primary disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            💾 {lang === 'fr' ? 'Enregistrer' : 'حفظ'}
-          </button>
-        </div>
-      </motion.div>
-    </motion.div>
+        )}
+      </div>
+    </Section>
   );
 };
 
-
-// reusable signature pad component
-export const ActivationModal: React.FC<{ lang: Language; reservation: ReservationDetails; onClose: () => void; onActivate?: (reservation: ReservationDetails) => void }> = ({ lang, reservation, onClose, onActivate }) => {
-  const [mileage, setMileage] = useState(reservation.departureInspection?.mileage?.toString() || '');
-  const [location, setLocation] = useState(reservation.step1?.departureLocation || '');
-  const [fuelLevel, setFuelLevel] = useState<'full' | 'half' | 'quarter' | 'eighth' | 'empty'>('full');
-  const [notes, setNotes] = useState('');
-  const [inspectionItems, setInspectionItems] = useState<InspectionItem[]>(
-    reservation.departureInspection?.inspectionItems || []
-  );
-  const [agencies, setAgencies] = useState<Agency[]>([]);
-  const [isLoadingAgencies, setIsLoadingAgencies] = useState(true);
-  
-  // Load agencies on component mount
+/** Charge la liste maître quand la réservation n'a encore aucun point de contrôle. */
+const useChecklist = (initial: InspectionItem[]) => {
+  const [items, setItems] = useState<InspectionItem[]>(initial);
+  const [loading, setLoading] = useState(initial.length === 0);
   useEffect(() => {
-    const loadAgencies = async () => {
-      try {
-        setIsLoadingAgencies(true);
-        const data = await DatabaseService.getAgencies();
-        setAgencies(data || []);
-      } catch (err) {
-        console.error('Error loading agencies:', err);
-        setAgencies([]);
-      } finally {
-        setIsLoadingAgencies(false);
-      }
-    };
+    if (initial.length > 0) return;
+    let cancelled = false;
+    loadMasterChecklist()
+      .then(list => { if (!cancelled) setItems(list); })
+      .catch(err => console.error('Error loading checklist items:', err))
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return { items, setItems, loading };
+};
 
-    loadAgencies();
+const CarSummary: React.FC<{ reservation: ReservationDetails; T: Tr }> = ({ reservation, T }) => (
+  <div className="ds-well p-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+    <div className="col-span-2 md:col-span-1 min-w-0">
+      <p className="truncate font-display text-[15px] font-bold text-saas-text-main">
+        {reservation.car?.brand} <span className="text-saas-primary-via">{reservation.car?.model}</span>
+      </p>
+      <p className="text-[12px] text-saas-text-muted ds-num" dir="ltr">{reservation.car?.registration || '—'}</p>
+    </div>
+    <Fact icon={User} label={T('Client', 'العميل')} value={`${reservation.client?.firstName || ''} ${reservation.client?.lastName || ''}`.trim()} />
+    <Fact icon={Fuel} label={T('Énergie', 'الطاقة')} value={reservation.car?.energy} />
+    <Fact icon={Gauge} label={T('Kilométrage actuel', 'العداد الحالي')} value={reservation.car?.mileage != null ? `${formatAmount(reservation.car.mileage)} km` : undefined} />
+  </div>
+);
+
+/* ══════════════════════════════════════════════════════════════════════════
+   FENÊTRE : ACTIVER LA LOCATION (remise des clés)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+export const ActivationModal: React.FC<{
+  lang: Language;
+  reservation: ReservationDetails;
+  onClose: () => void;
+  onActivate?: (reservation: ReservationDetails) => void | Promise<void>;
+}> = ({ lang, reservation, onClose, onActivate }) => {
+  const T = useT(lang);
+  const dep = reservation.departureInspection;
+  const [mileage, setMileage] = useState(
+    dep?.mileage != null ? String(dep.mileage) : reservation.car?.mileage != null ? String(reservation.car.mileage) : '',
+  );
+  const [location, setLocation] = useState(dep?.location || reservation.step1?.departureAgencyName || '');
+  const [fuelLevel, setFuelLevel] = useState<FuelLevel>((dep?.fuelLevel as FuelLevel) || 'full');
+  const [notes, setNotes] = useState(dep?.notes || '');
+  const { items, setItems, loading: loadingItems } = useChecklist(dep?.inspectionItems || []);
+  const [agencies, setAgencies] = useState<Agency[]>([]);
+  const [loadingAgencies, setLoadingAgencies] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    DatabaseService.getAgencies()
+      .then(data => { if (!cancelled) setAgencies(data || []); })
+      .catch(err => console.error('Error loading agencies:', err))
+      .finally(() => { if (!cancelled) setLoadingAgencies(false); });
+    return () => { cancelled = true; };
   }, []);
 
+  const km = parseInt(mileage, 10);
+  const carKm = Number(reservation.car?.mileage) || 0;
 
-  const fuelLevels = [
-    { value: 'full', label: 'PLEIN' },
-    { value: 'half', label: '1/2' },
-    { value: 'quarter', label: '1/4' },
-    { value: 'eighth', label: '1/8' },
-    { value: 'empty', label: 'VIDE' }
-  ];
-
-  const securityItems = inspectionItems.filter(i => i.category === 'security');
-  const equipmentItems = inspectionItems.filter(i => i.category === 'equipment');
-  const comfortItems = inspectionItems.filter(i => i.category === 'comfort' || i.category === 'cleanliness');
-
-  const handleInspectionItemToggle = (itemId: string) => {
-    setInspectionItems(prev =>
-      prev.map(item =>
-        item.id === itemId ? { ...item, checked: !item.checked } : item
-      )
-    );
+  const submit = async () => {
+    if (!Number.isFinite(km) || km < 0) {
+      setError(T('Le kilométrage au départ est obligatoire.', 'عداد المغادرة مطلوب.'));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await ReservationsService.activateReservationWithInspection({
+        reservationId: reservation.id,
+        carId: reservation.car?.id || reservation.carId,
+        mileage: km,
+        fuelLevel,
+        location,
+        notes,
+        inspectionItems: items,
+        departureAgencyId: reservation.step1?.departureAgency,
+      });
+      const now = new Date();
+      await onActivate?.({
+        ...reservation,
+        status: 'active',
+        activatedAt: now.toISOString(),
+        departureInspection: {
+          id: dep?.id || `departure-${reservation.id}`,
+          reservationId: reservation.id,
+          type: 'departure',
+          mileage: km,
+          fuelLevel,
+          location,
+          date: localISODate(now),
+          time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+          interiorPhotos: dep?.interiorPhotos || [],
+          exteriorPhotos: dep?.exteriorPhotos || [],
+          inspectionItems: items,
+          notes,
+          signature: dep?.signature,
+          createdAt: now.toISOString(),
+        },
+      });
+      onClose();
+    } catch (e: any) {
+      console.error('Error activating reservation:', e);
+      setError(`${T("L'activation a échoué", 'فشل التفعيل')} : ${e?.message || e}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+    <Modal
+      open
+      onClose={onClose}
+      dismissable={!saving}
+      size="xl"
+      icon={KeyRound}
+      tone="success"
+      title={T('Activer la location', 'تفعيل الكراء')}
+      subtitle={T('Remise des clés et état du véhicule au départ', 'تسليم المفاتيح وحالة المركبة عند المغادرة')}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>{T('Annuler', 'إلغاء')}</Button>
+          <Button variant="success" icon={KeyRound} loading={saving} onClick={submit}>{T('Confirmer et activer', 'تأكيد وتفعيل')}</Button>
+        </>
+      }
     >
-      <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.9, opacity: 0 }}
-        className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full p-6 max-h-[95vh] overflow-y-auto"
-      >
-        <h3 className="text-2xl font-black text-saas-text-main mb-6">
-          ✅ {lang === 'fr' ? 'Activer la Location' : 'تفعيل التأجير'}
-        </h3>
+      <div className="space-y-5">
+        <CarSummary reservation={reservation} T={T} />
 
-        <div className="space-y-8">
-          {/* CAR INFORMATION SECTION */}
-          <div className="bg-gradient-to-r from-blue-50 to-cyan-50 rounded-xl p-6 border border-blue-200">
-            <h4 className="text-lg font-black text-saas-text-main mb-4">
-              🚗 {lang === 'fr' ? 'Informations du Véhicule' : 'معلومات المركبة'}
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <p className="text-xs font-bold text-saas-text-muted uppercase tracking-widest mb-1">
-                  {lang === 'fr' ? 'Marque & Modèle' : 'الماركة والموديل'}
-                </p>
-                <p className="text-lg font-bold text-saas-text-main">
-                  {reservation.car.brand} {reservation.car.model}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-saas-text-muted uppercase tracking-widest mb-1">
-                  {lang === 'fr' ? 'Couleur' : 'اللون'}
-                </p>
-                <p className="text-lg font-bold text-saas-text-main">
-                  {reservation.car.color}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-saas-text-muted uppercase tracking-widest mb-1">
-                  {lang === 'fr' ? 'Immatriculation' : 'لوحة الترخيص'}
-                </p>
-                <p className="text-lg font-bold text-saas-text-main font-mono">
-                  {reservation.car.registration}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-saas-text-muted uppercase tracking-widest mb-1">
-                  {lang === 'fr' ? 'VIN' : 'رقم VIN'}
-                </p>
-                <p className="text-lg font-bold text-saas-text-main font-mono">
-                  {reservation.car.vin || 'N/A'}
-                </p>
-              </div>
-            </div>
-
-            {/* Car Images Display */}
-            {reservation.car.images && reservation.car.images.length > 0 && (
-              <div className="mt-4">
-                <p className="text-xs font-bold text-saas-text-muted uppercase tracking-widest mb-3">
-                  {lang === 'fr' ? 'Photos du Véhicule' : 'صور المركبة'}
-                </p>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  {reservation.car.images.slice(0, 4).map((image, idx) => (
-                    <img
-                      key={idx}
-                      src={image}
-                      alt={`Car ${idx + 1}`}
-                      className="w-full h-24 object-cover rounded-lg border border-blue-200"
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* DEPARTURE INSPECTION DETAILS */}
-          <div className="text-center bg-gradient-to-r from-saas-primary-start/10 to-saas-primary-end/10 rounded-xl p-4 border border-saas-primary-start/20">
-            <h4 className="text-lg font-black text-saas-text-main mb-2">
-              🧭 {lang === 'fr' ? 'Détails du Départ' : 'تفاصيل المغادرة'}
-            </h4>
-            <p className="text-saas-text-muted">
-              {lang === 'fr' ? 'Confirmez les informations de départ du véhicule' : 'تأكيد معلومات مغادرة المركبة'}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="block font-bold text-saas-text-main mb-2">
-                🧭 {lang === 'fr' ? 'Kilométrage au départ' : 'عداد الكيلومترات عند المغادرة'}
-              </label>
-              <input
-                type="number"
-                value={mileage}
-                onChange={(e) => setMileage(e.target.value)}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-saas-primary-start focus:border-transparent"
-                placeholder="0"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-saas-text-main mb-2">
-                📍 {lang === 'fr' ? 'Lieu de prise en charge' : 'مكان الاستلام'}
-              </label>
-              <select
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                disabled={isLoadingAgencies}
-                className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-saas-primary-start focus:border-transparent disabled:bg-slate-100"
-              >
-                <option value="">
-                  {isLoadingAgencies
-                    ? (lang === 'fr' ? 'Chargement des agences...' : 'جاري تحميل الوكالات...')
-                    : (lang === 'fr' ? 'Sélectionner une agence...' : 'اختر وكالة...')}
-                </option>
-                {agencies.map(agency => (
-                  <option key={agency.id} value={agency.name}>
-                    {agency.name} {agency.city ? `(${agency.city})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-bold text-saas-text-main mb-3">
-              ⛽ {lang === 'fr' ? 'Niveau de carburant' : 'مستوى الوقود'}
-            </label>
-            <div className="grid grid-cols-5 gap-2">
-              {fuelLevels.map((level) => (
-                <button
-                  key={level.value}
-                  onClick={() => setFuelLevel(level.value as any)}
-                  className={`p-3 border-2 rounded-lg font-bold transition-all ${
-                    fuelLevel === level.value
-                      ? 'border-saas-primary-start bg-saas-primary-start text-white shadow-lg'
-                      : 'border-slate-200 hover:border-saas-primary-start/50 hover:bg-saas-primary-start/10'
-                  }`}
-                >
-                  {level.label}
-                </button>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field
+            label={T('Kilométrage au départ', 'عداد المغادرة')}
+            required
+            hint={Number.isFinite(km) && km < carKm
+              ? T(`Inférieur au dernier relevé (${formatAmount(carKm)} km).`, `أقل من آخر قراءة (${formatAmount(carKm)} كم).`)
+              : undefined}
+          >
+            <Input type="number" min={0} value={mileage} onChange={e => setMileage(e.target.value)} placeholder="0" dir="ltr" />
+          </Field>
+          <Field label={T('Lieu de remise', 'مكان التسليم')}>
+            <Select value={location} onChange={e => setLocation(e.target.value)} disabled={loadingAgencies}>
+              <option value="">{loadingAgencies ? T('Chargement…', 'جارٍ التحميل…') : T('Sélectionner une agence…', 'اختر وكالة…')}</option>
+              {location && !agencies.some(a => a.name === location) && <option value={location}>{location}</option>}
+              {agencies.map(a => (
+                <option key={a.id} value={a.name}>{a.name}{a.city ? ` (${a.city})` : ''}</option>
               ))}
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-bold text-saas-text-main mb-2">
-              📝 {lang === 'fr' ? 'Notes rapides' : 'ملاحظات سريعة'}
-            </label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-saas-primary-start focus:border-transparent"
-              rows={3}
-              placeholder={lang === 'fr' ? 'Ex: Petit éraflure sur portière droite' : 'مثال: خدش صغير على الباب الأيمن'}
-            />
-          </div>
-
-          {/* INSPECTION ITEMS */}
-          <div className="bg-gradient-to-r from-saas-primary-start/10 to-saas-primary-end/10 rounded-xl p-6 border border-saas-primary-start/20">
-            <h4 className="text-lg font-black text-saas-text-main mb-4">
-              🔍 {lang === 'fr' ? 'Vérification du Véhicule' : 'فحص المركبة'}
-            </h4>
-            <div className="space-y-6">
-              {/* Security Items */}
-              <div>
-                <h5 className="font-bold text-saas-text-main mb-2">🛡️ {lang === 'fr' ? 'Sécurité' : 'الأمان'}</h5>
-                <div className="space-y-2">
-                  {securityItems.map(item => (
-                    <div key={item.id} className="flex items-center gap-3">
-                      <input
-                        type="checkbox"
-                        checked={item.checked}
-                        onChange={() => handleInspectionItemToggle(item.id)}
-                        className="w-5 h-5 text-saas-primary-start border-slate-300 rounded focus:ring-saas-primary-start"
-                      />
-                      <span className="font-bold capitalize text-saas-text-main">
-                        {item.name}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Equipment Items */}
-              <div>
-                <h5 className="font-bold text-saas-text-main mb-2">🔧 {lang === 'fr' ? 'Équipements' : 'المعدات'}</h5>
-                <div className="space-y-2">
-                  {equipmentItems.map(item => (
-                    <div key={item.id} className="flex items-center gap-3">
-                      <input
-                        type="checkbox"
-                        checked={item.checked}
-                        onChange={() => handleInspectionItemToggle(item.id)}
-                        className="w-5 h-5 text-saas-primary-start border-slate-300 rounded focus:ring-saas-primary-start"
-                      />
-                      <span className="font-bold capitalize text-saas-text-main">
-                        {item.name}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Comfort & Cleanliness Items */}
-              <div>
-                <h5 className="font-bold text-saas-text-main mb-2">✨ {lang === 'fr' ? 'Confort & Propreté' : 'الراحة والنظافة'}</h5>
-                <div className="space-y-2">
-                  {comfortItems.map(item => (
-                    <div key={item.id} className="flex items-center gap-3">
-                      <input
-                        type="checkbox"
-                        checked={item.checked}
-                        onChange={() => handleInspectionItemToggle(item.id)}
-                        className="w-5 h-5 text-saas-primary-start border-slate-300 rounded focus:ring-saas-primary-start"
-                      />
-                      <span className="font-bold capitalize text-saas-text-main">
-                        {item.name}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ACTION BUTTONS */}
-          <div className="flex gap-3 mt-8">
-          <button
-            onClick={onClose}
-            className="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-4 rounded-lg transition-colors"
-          >
-            {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-          </button>
-          <button
-            onClick={async () => {
-              try {
-                await ReservationsService.activateReservationWithInspection({
-                  reservationId: reservation.id,
-                  carId: reservation.car.id,
-                  mileage: parseInt(mileage),
-                  fuelLevel: fuelLevel as 'full' | 'half' | 'quarter' | 'eighth' | 'empty',
-                  location,
-                  notes,
-                  inspectionItems,
-                  departureAgencyId: reservation.step1?.departureAgency
-                });
-
-                // Update car mileage and fuel level only (no status changes for period-based availability)
-                // Véhicule supprimé (placeholder sans id) : rien à mettre à jour.
-                if (reservation.car?.id) {
-                  await supabase
-                    .from('cars')
-                    .update({ 
-                      mileage: parseInt(mileage),
-                      fuel_level: fuelLevel
-                    })
-                    .eq('id', reservation.car.id);
-                }
-
-                // Update the local reservation state
-                const updatedReservation = {
-                  ...reservation,
-                  status: 'active' as const,
-                  activatedAt: new Date().toISOString(),
-                  departureInspection: {
-                    id: `departure-${reservation.id}`,
-                    reservationId: reservation.id,
-                    type: 'departure' as const,
-                    mileage: parseInt(mileage),
-                    fuelLevel: fuelLevel as 'full' | 'half' | 'quarter' | 'eighth' | 'empty',
-                    location,
-                    date: new Date().toLocaleDateString(),
-                    time: new Date().toLocaleTimeString(),
-                    interiorPhotos: [],
-                    exteriorPhotos: [],
-                    inspectionItems,
-                    notes,
-                    createdAt: new Date().toISOString()
-                  }
-                };
-
-                onActivate?.(updatedReservation);
-                onClose();
-              } catch (error) {
-                console.error('Error activating reservation:', error);
-                alert(lang === 'fr' ? 'Erreur lors de l\'activation: ' + (error as any).message : 'خطأ في التفعيل: ' + (error as any).message);
-              }
-            }}
-            className="flex-1 btn-saas-primary py-3"
-          >
-            ✅ {lang === 'fr' ? 'Confirmer et Activer' : 'تأكيد وتفعيل'}
-          </button>
+            </Select>
+          </Field>
         </div>
-        </div>
-      </motion.div>
-    </motion.div>
+
+        <Field label={T('Niveau de carburant', 'مستوى الوقود')}>
+          <FuelPicker value={fuelLevel} onChange={setFuelLevel} T={T} />
+        </Field>
+
+        <ChecklistEditor items={items} onChange={setItems} T={T} loading={loadingItems} />
+
+        <Field label={T('Notes rapides', 'ملاحظات سريعة')}>
+          <Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={T('Ex : petite rayure sur la portière droite', 'مثال: خدش صغير على الباب الأيمن')} />
+        </Field>
+
+        {error && <Notice tone="error">{error}</Notice>}
+      </div>
+    </Modal>
   );
 };
 
-/**
- * `inspection_checklist_items.category` (base) -> `InspectionItem.category` (front).
- * Les deux vocabulaires coexistent : la base est en français, le type en anglais.
- */
-const DB_CATEGORY_TO_INSPECTION: Record<string, InspectionItem['category']> = {
-  securite: 'security',
-  equipements: 'equipment',
-  confort: 'comfort',
-};
+/* ══════════════════════════════════════════════════════════════════════════
+   FENÊTRE : TERMINER LA LOCATION (restitution)
+   ══════════════════════════════════════════════════════════════════════════ */
 
-export const CompletionModal: React.FC<{ lang: Language; reservation: ReservationDetails; onClose: () => void; onComplete?: (reservation: ReservationDetails) => void }> = ({ lang, reservation, onClose, onComplete }) => {
+export const CompletionModal: React.FC<{
+  lang: Language;
+  reservation: ReservationDetails;
+  onClose: () => void;
+  onComplete?: (reservation: ReservationDetails) => void | Promise<void>;
+}> = ({ lang, reservation, onClose, onComplete }) => {
+  const T = useT(lang);
+  const depKm = reservation.departureInspection?.mileage;
   const [returnMileage, setReturnMileage] = useState('');
-  const [returnFuelLevel, setReturnFuelLevel] = useState<'full' | 'half' | 'quarter' | 'eighth' | 'empty'>('full');
-  const [returnDate, setReturnDate] = useState(reservation.step1.returnDate);
-  const [returnTime, setReturnTime] = useState(reservation.step1.returnTime);
+  const [returnFuelLevel, setReturnFuelLevel] = useState<FuelLevel>('full');
+  // La restitution se fait au moment de la clôture : date et heure du jour par
+  // défaut (modifiables si la location est clôturée après coup).
+  const [returnDate, setReturnDate] = useState(() => localISODate());
+  const [returnTime, setReturnTime] = useState(() => {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  });
   const [excessMileage, setExcessMileage] = useState('');
   const [missingFuel, setMissingFuel] = useState('');
-  const [documentsRecovered, setDocumentsRecovered] = useState(true);
-  const [returnInspectionItems, setReturnInspectionItems] = useState<InspectionItem[]>(
-    reservation.departureInspection?.inspectionItems.map(item => ({ ...item })) || []
+  // Une réservation créée sans inspection de départ n'a aucun point de contrôle
+  // à recopier : on charge alors la liste maître, tous points décochés.
+  const { items, setItems, loading: loadingItems } = useChecklist(
+    reservation.departureInspection?.inspectionItems.map(item => ({ ...item })) || [],
   );
   const [signature, setSignature] = useState('');
   const [notes, setNotes] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Une réservation créée sans inspection de départ (statut 'pending') n'a aucun
-  // point de contrôle à recopier : la section retour serait alors vide. On charge
-  // dans ce cas la liste maître, tous points décochés.
-  useEffect(() => {
-    if (returnInspectionItems.length > 0) return;
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const masterItems = await DatabaseService.getInspectionChecklistItems();
-        if (cancelled || !masterItems?.length) return;
-        setReturnInspectionItems(masterItems.map((item: any) => ({
-          id: item.id,
-          name: item.item_name,
-          checked: false,
-          category: DB_CATEGORY_TO_INSPECTION[item.category] ?? 'cleanliness',
-        })));
-      } catch (err) {
-        console.error('Error loading checklist items:', err);
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, []);
-
-  const totalDistance = returnMileage && reservation.departureInspection?.mileage
-    ? parseInt(returnMileage) - reservation.departureInspection.mileage
-    : 0;
-
-  const fuelLevels = [
-    { value: 'full', label: 'PLEIN' },
-    { value: 'half', label: '1/2' },
-    { value: 'quarter', label: '1/4' },
-    { value: 'eighth', label: '1/8' },
-    { value: 'empty', label: 'VIDE' }
-  ];
-
+  const km = parseInt(returnMileage, 10);
+  const distance = Number.isFinite(km) && depKm != null ? km - depKm : null;
   const totalFees = (parseFloat(excessMileage) || 0) + (parseFloat(missingFuel) || 0);
 
-  const securityItems = returnInspectionItems.filter(i => i.category === 'security');
-  const equipmentItems = returnInspectionItems.filter(i => i.category === 'equipment');
-  const comfortItems = returnInspectionItems.filter(i => i.category === 'comfort' || i.category === 'cleanliness');
-
-  // Mêmes catégories, mêmes icônes et même ordre que l'étape 3 de la création :
-  // l'agent retrouve la check-list de départ, à l'identique, au moment du retour.
-  const returnChecklistCategories = [
-    { key: 'security', title: lang === 'fr' ? 'Sécurité' : 'الأمان', icon: '🛡️', items: securityItems },
-    { key: 'equipment', title: lang === 'fr' ? 'Équipements' : 'المعدات', icon: '🔧', items: equipmentItems },
-    { key: 'comfort', title: lang === 'fr' ? 'Confort & Propreté' : 'الراحة والنظافة', icon: '✨', items: comfortItems },
-  ];
-
-  const checkedItemsCount = returnInspectionItems.filter(i => i.checked).length;
-
-  const handleInspectionItemToggle = (itemId: string, checked?: boolean) => {
-    setReturnInspectionItems(prev =>
-      prev.map(item =>
-        item.id === itemId ? { ...item, checked: checked !== undefined ? checked : !item.checked } : item
-      )
-    );
-  };
-
-  const setAllInspectionItems = (checked: boolean) => {
-    setReturnInspectionItems(prev => prev.map(item => ({ ...item, checked })));
-  };
-
   const handleComplete = async () => {
+    if (!Number.isFinite(km) || km < 0) {
+      setErrorMessage(T('Le kilométrage de retour est obligatoire.', 'عداد العودة مطلوب.'));
+      return;
+    }
+    if (depKm != null && km < depKm) {
+      setErrorMessage(T(
+        `Le kilométrage de retour (${formatAmount(km)} km) est inférieur à celui du départ (${formatAmount(depKm)} km).`,
+        `عداد العودة (${formatAmount(km)} كم) أقل من عداد المغادرة (${formatAmount(depKm)} كم).`,
+      ));
+      return;
+    }
+    setErrorMessage(null);
+    setIsLoading(true);
     try {
-      // Validate required fields
-      if (!returnMileage || returnMileage.trim() === '') {
-        const msg = lang === 'fr' ? 'Le kilométrage de retour est obligatoire' : 'عداد العودة مطلوب';
-        setErrorMessage(msg);
-        console.warn('Validation: Missing return mileage');
-        return;
-      }
-
-      if (isNaN(parseInt(returnMileage))) {
-        const msg = lang === 'fr' ? 'Le kilométrage doit être un nombre valide' : 'العداد يجب أن يكون رقم صحيح';
-        setErrorMessage(msg);
-        console.warn('Validation: Invalid return mileage');
-        return;
-      }
-
-      setErrorMessage(null);
-      setIsLoading(true);
-
-      console.log('🟢 Starting reservation completion for:', reservation.id);
-
       await ReservationsService.completeReservationWithInspection({
         reservationId: reservation.id,
-        carId: reservation.carId,
-        returnMileage: parseInt(returnMileage),
-        returnFuelLevel: returnFuelLevel,
+        carId: reservation.car?.id || reservation.carId,
+        returnMileage: km,
+        returnFuelLevel,
         returnLocation: reservation.step1.returnAgency || reservation.step1.departureAgency,
         returnAgencyId: reservation.step1.returnAgency || reservation.step1.departureAgency,
         excessMileage: parseFloat(excessMileage) || 0,
         missingFuel: parseFloat(missingFuel) || 0,
         signatureDataUrl: signature,
-        notes: notes,
-        inspectionItems: returnInspectionItems,
+        notes,
+        inspectionItems: items,
+        returnDate,
+        returnTime,
       });
 
-      console.log('🟢 Reservation completion successful, updating car info...');
-
-      // Update car mileage and fuel level
-      // Véhicule supprimé (placeholder sans id) : rien à mettre à jour.
-      const { error: carError } = reservation.car?.id
-        ? await supabase
-            .from('cars')
-            .update({ 
-              mileage: parseInt(returnMileage),
-              fuel_level: returnFuelLevel
-            })
-            .eq('id', reservation.car.id)
-        : { error: null };
-
-      if (carError) {
-        console.error('❌ Car update error:', carError);
-        throw new Error(`Car update failed: ${carError.message}`);
-      }
-
-      console.log('🟢 Car info updated successfully');
-
-      // Update the local reservation state
-      const updatedReservation = {
+      await onComplete?.({
         ...reservation,
-        status: 'completed' as const,
+        status: 'completed',
         completedAt: new Date().toISOString(),
         returnInspection: {
           id: `return-${reservation.id}`,
           reservationId: reservation.id,
-          type: 'return' as const,
-          mileage: parseInt(returnMileage),
+          type: 'return',
+          mileage: km,
           fuelLevel: returnFuelLevel,
-          location: reservation.step1.returnAgency || reservation.step1.departureAgency,
+          location: reservation.step1.returnAgencyName || reservation.step1.departureAgencyName || '',
           date: returnDate,
           time: returnTime,
           interiorPhotos: [],
           exteriorPhotos: [],
-          inspectionItems: returnInspectionItems,
-          notes: notes,
-          signature: signature,
-          createdAt: new Date().toISOString()
+          inspectionItems: items,
+          notes,
+          signature,
+          createdAt: new Date().toISOString(),
         },
         excessMileage: parseFloat(excessMileage) || 0,
         missingFuel: parseFloat(missingFuel) || 0,
         additionalFees: totalFees,
-        notes: notes
-      };
-
-      console.log('🟢 Reservation completed successfully');
-      onComplete?.(updatedReservation);
+        notes,
+      });
       onClose();
     } catch (error: any) {
-      const errorMsg = error?.message || error?.toString() || 'Unknown error';
-      console.error('❌ Error completing reservation:', error);
-      console.error('Error details:', {
-        message: errorMsg,
-        code: error?.code,
-        details: error?.details
-      });
-
-      // Provide user-friendly error message
-      let userMessage = lang === 'fr' 
-        ? 'Erreur lors de la finalisation de la location'
-        : 'خطأ في إنهاء التأجير';
-
-      if (errorMsg.includes('permission') || errorMsg.includes('Policy')) {
-        userMessage = lang === 'fr'
-          ? 'Vous n\'avez pas la permission d\'effectuer cette action. Veuillez contacter l\'administrateur.'
-          : 'ليس لديك صلاحية لإجراء هذا الإجراء. يرجى الاتصال بالمسؤول.';
-      } else if (errorMsg.includes('not found') || errorMsg.includes('does not exist')) {
-        userMessage = lang === 'fr'
-          ? 'La réservation n\'existe pas ou a été supprimée'
-          : 'التأجير غير موجود أو تم حذفه';
+      const msg = error?.message || String(error);
+      console.error('Error completing reservation:', error);
+      let userMessage = T('Erreur lors de la clôture de la location', 'خطأ في إنهاء الكراء');
+      if (/permission|policy/i.test(msg)) {
+        userMessage = T("Vous n'avez pas la permission d'effectuer cette action.", 'ليس لديك صلاحية لإجراء هذا الإجراء.');
+      } else if (/not found|does not exist/i.test(msg)) {
+        userMessage = T("La réservation n'existe pas ou a été supprimée.", 'الحجز غير موجود أو تم حذفه.');
       }
-
-      setErrorMessage(`${userMessage}: ${errorMsg}`);
+      setErrorMessage(`${userMessage} : ${msg}`);
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+    <Modal
+      open
+      onClose={onClose}
+      dismissable={!isLoading}
+      size="2xl"
+      icon={Flag}
+      title={T('Terminer la location', 'إنهاء الكراء')}
+      subtitle={T('Restitution du véhicule et état au retour', 'إرجاع المركبة وحالتها عند العودة')}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={isLoading}>{T('Annuler', 'إلغاء')}</Button>
+          <Button variant="primary" icon={Flag} loading={isLoading} onClick={handleComplete}>{T('Terminer la location', 'إنهاء الكراء')}</Button>
+        </>
+      }
     >
-      <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.9, opacity: 0 }}
-        className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full p-6 max-h-[90vh] overflow-y-auto"
-      >
-        <h3 className="text-2xl font-black text-saas-text-main mb-6">
-          🏁 {lang === 'fr' ? 'Terminer la Location' : 'إنهاء التأجير'}
-        </h3>
+      <div className="space-y-5">
+        <CarSummary reservation={reservation} T={T} />
 
-        <div className="space-y-6">
-          {/* Car Information */}
-          <div className="bg-gradient-to-r from-saas-primary-start/10 to-saas-primary-end/10 rounded-xl p-4 border border-saas-primary-start/20">
-            <h4 className="text-lg font-black text-saas-text-main mb-4">
-              🚗 {lang === 'fr' ? 'Informations du Véhicule' : 'معلومات المركبة'}
-            </h4>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-              <div>
-                <p className="font-bold text-saas-text-main">{reservation.car.brand} {reservation.car.model}</p>
-                <p className="text-saas-text-muted">{reservation.car.registration}</p>
-              </div>
-              <div>
-                <p className="font-bold text-saas-text-main">{lang === 'fr' ? 'Couleur' : 'اللون'}</p>
-                <p className="text-saas-text-muted">{reservation.car.color}</p>
-              </div>
-              <div>
-                <p className="font-bold text-saas-text-main">{lang === 'fr' ? 'Énergie' : 'الطاقة'}</p>
-                <p className="text-saas-text-muted">{reservation.car.energy}</p>
-              </div>
-              <div>
-                <p className="font-bold text-saas-text-main">{lang === 'fr' ? 'Kilométrage Actuel' : 'العداد الحالي'}</p>
-                <p className="text-saas-text-muted">{formatAmount(reservation.car.mileage)} km</p>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <Section title={T('Kilométrage', 'العداد')} icon={Gauge}>
+            <div className="p-4 sm:p-5 grid grid-cols-2 gap-3">
+              <Field label={T('Au départ', 'عند المغادرة')}>
+                <Input value={depKm != null ? formatAmount(depKm) : '—'} readOnly disabled dir="ltr" />
+              </Field>
+              <Field label={T('Au retour', 'عند العودة')} required>
+                <Input type="number" min={0} value={returnMileage} onChange={e => setReturnMileage(e.target.value)} placeholder="0" dir="ltr" />
+              </Field>
+              <div className="col-span-2 ds-well flex items-center justify-between px-3 py-2.5">
+                <span className="flex items-center gap-1.5 text-[12px] text-saas-text-muted"><Route size={13} /> {T('Distance parcourue', 'المسافة المقطوعة')}</span>
+                <span className={`font-display text-base font-bold ds-num ${distance != null && distance < 0 ? 'text-red-400' : 'text-saas-text-main'}`}>
+                  {distance != null ? `${formatAmount(distance)} km` : '—'}
+                </span>
               </div>
             </div>
-          </div>
+          </Section>
 
-          {/* KM Tracking */}
-          <div className="bg-blue-50 rounded-2xl p-6 border border-blue-200">
-            <h4 className="text-lg font-black text-blue-900 mb-4">
-              🧭 {lang === 'fr' ? 'Kilométrage au Départ (Check-in)' : 'عداد الكيلومترات عند المغادرة (الدخول)'}
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block font-bold text-blue-900 mb-2">
-                  {lang === 'fr' ? 'Kilométrage au Départ' : 'عداد المغادرة'}
-                </label>
-                <input
-                  type="number"
-                  value={reservation.departureInspection?.mileage || ''}
-                  className="w-full p-3 border border-blue-200 rounded-lg bg-slate-100"
-                  readOnly
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-blue-900 mb-2">
-                  {lang === 'fr' ? 'Kilométrage de Retour (Entrée Requise)' : 'عداد العودة (إدخال مطلوب)'}
-                </label>
-                <input
-                  type="number"
-                  value={returnMileage}
-                  onChange={(e) => setReturnMileage(e.target.value)}
-                  className="w-full p-3 border border-blue-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  placeholder="0"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-blue-900 mb-2">
-                  {lang === 'fr' ? 'Distance Totale Parcourue' : 'المسافة الإجمالية المقطوعة'}
-                </label>
-                <input
-                  type="number"
-                  value={totalDistance}
-                  className="w-full p-3 border border-blue-200 rounded-lg bg-slate-100"
-                  readOnly
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Fuel Level */}
-          <div className="bg-green-50 rounded-2xl p-6 border border-green-200">
-            <h4 className="text-lg font-black text-green-900 mb-4">
-              ⛽ {lang === 'fr' ? 'Niveau Carburant' : 'مستوى الوقود'}
-            </h4>
-            <div className="space-y-4">
-              <div>
-                <p className="font-bold text-green-900">
-                  {lang === 'fr' ? 'Départ' : 'المغادرة'}: {
-                    reservation.departureInspection?.fuelLevel === 'full' ? 'PLEIN' :
-                    reservation.departureInspection?.fuelLevel === 'half' ? '1/2' :
-                    reservation.departureInspection?.fuelLevel === 'quarter' ? '1/4' :
-                    reservation.departureInspection?.fuelLevel === 'eighth' ? '1/8' : 'VIDE'
-                  }
-                </p>
-              </div>
-              <div>
-                <label className="block font-bold text-green-900 mb-3">
-                  {lang === 'fr' ? 'Niveau de retour' : 'مستوى العودة'}
-                </label>
-                <div className="grid grid-cols-5 gap-2">
-                  {fuelLevels.map((level) => (
-                    <button
-                      key={level.value}
-                      onClick={() => setReturnFuelLevel(level.value as any)}
-                      className={`p-3 border-2 rounded-lg font-bold transition-all ${
-                        returnFuelLevel === level.value
-                          ? 'border-green-600 bg-green-600 text-white shadow-lg'
-                          : 'border-green-200 hover:border-green-400 hover:bg-green-50'
-                      }`}
-                    >
-                      {level.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Dates and Times */}
-          <div className="bg-purple-50 rounded-2xl p-6 border border-purple-200">
-            <h4 className="text-lg font-black text-purple-900 mb-4">
-              📅 {lang === 'fr' ? 'Dates et Heures' : 'التواريخ والأوقات'}
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <h5 className="font-bold text-purple-900 mb-2">{lang === 'fr' ? 'Départ' : 'المغادرة'}</h5>
-                <p className="text-purple-800">{reservation.step1.departureDate} à {reservation.step1.departureTime}</p>
-              </div>
-              <div>
-                <h5 className="font-bold text-purple-900 mb-2 flex items-center gap-2">
-                  {lang === 'fr' ? 'Retour' : 'العودة'}
-                  <button className="text-purple-600 hover:text-purple-800">
-                    <Edit className="w-4 h-4" />
-                  </button>
-                </h5>
-                <div className="flex gap-2">
-                  <input
-                    type="date"
-                    value={returnDate}
-                    onChange={(e) => setReturnDate(e.target.value)}
-                    className="flex-1 p-2 border border-purple-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                  />
-                  <input
-                    type="time"
-                    value={returnTime}
-                    onChange={(e) => setReturnTime(e.target.value)}
-                    className="flex-1 p-2 border border-purple-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Additional Fees */}
-          <div className="bg-red-50 rounded-2xl p-6 border border-red-200">
-            <h4 className="text-lg font-black text-red-900 mb-4">
-              💸 {lang === 'fr' ? 'Frais Supplémentaires de Clôture' : 'رسوم الإغلاق الإضافية'}
-            </h4>
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-bold text-red-900 mb-2">
-                    {lang === 'fr' ? 'Kilométrage Excédentaire' : 'عداد الكيلومترات الزائد'}
-                  </label>
-                  <p className="text-sm text-red-700 mb-1">{lang === 'fr' ? 'Facturé si dépassement forfait' : 'يتم احتسابه عند تجاوز الحد المسموح'}</p>
-                  <input
-                    type="number"
-                    value={excessMileage}
-                    onChange={(e) => setExcessMileage(e.target.value)}
-                    className="w-full p-3 border border-red-200 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                    placeholder="0"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-red-900 mb-2">
-                    {lang === 'fr' ? 'Carburant Manquant' : 'الوقود المفقود'}
-                  </label>
-                  <p className="text-sm text-red-700 mb-1">{lang === 'fr' ? 'Différence par rapport au check-in' : 'الفرق مقارنة بالدخول'}</p>
-                  <input
-                    type="number"
-                    value={missingFuel}
-                    onChange={(e) => setMissingFuel(e.target.value)}
-                    className="w-full p-3 border border-red-200 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                    placeholder="0"
-                  />
-                </div>
-              </div>
-              <div className="bg-red-100 rounded-lg p-4">
-                <p className="font-bold text-red-900">
-                  {lang === 'fr' ? 'Total Frais de Clôture (TTC)' : 'إجمالي رسوم الإغلاق (شامل الضريبة)'}: {formatAmount(totalFees)} DA
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Documents */}
-          <div className="bg-yellow-50 rounded-2xl p-6 border border-yellow-200">
-            <h4 className="text-lg font-black text-yellow-900 mb-4">
-              📄 {lang === 'fr' ? 'Documents laissés par le client' : 'الوثائق المتروكة من قبل العميل'}
-            </h4>
-            <div className="space-y-4">
-              <p className="text-yellow-800">
-                {lang === 'fr' ? 'Aucun document trouvé pour ce client.' : 'لم يتم العثور على أي وثيقة لهذا العميل.'}
+          <Section title={T('Carburant', 'الوقود')} icon={Fuel}>
+            <div className="p-4 sm:p-5 space-y-3">
+              <p className="text-[12px] text-saas-text-muted">
+                {T('Au départ', 'عند المغادرة')} : <span className="font-semibold text-saas-text-main">{fuelLabel(reservation.departureInspection?.fuelLevel, T)}</span>
               </p>
-              <div className="flex items-center gap-4">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="documents"
-                    checked={documentsRecovered}
-                    onChange={() => setDocumentsRecovered(true)}
-                    className="text-yellow-600"
-                  />
-                  <span className="font-bold text-yellow-900">
-                    {lang === 'fr' ? 'Client a récupéré' : 'العميل استلم'}
-                  </span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="documents"
-                    checked={!documentsRecovered}
-                    onChange={() => setDocumentsRecovered(false)}
-                    className="text-yellow-600"
-                  />
-                  <span className="font-bold text-yellow-900">
-                    {lang === 'fr' ? 'Notifier client (non récupéré)' : 'إشعار العميل (غير مستلم)'}
-                  </span>
-                </label>
-              </div>
+              <FuelPicker value={returnFuelLevel} onChange={setReturnFuelLevel} T={T} />
             </div>
-          </div>
-
-          {/* Return Inspection — même check-list que l'étape « Inspection Départ » de la création */}
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h4 className="text-xl font-black text-slate-900">
-                  ✅ {lang === 'fr' ? 'Contrôle d\'État du Véhicule (Retour)' : 'فحص حالة المركبة (العودة)'}
-                </h4>
-                <p className="text-sm font-bold text-slate-500 mt-1">
-                  {lang === 'fr'
-                    ? `${checkedItemsCount} / ${returnInspectionItems.length} points conformes`
-                    : `${checkedItemsCount} / ${returnInspectionItems.length} عناصر مطابقة`}
-                </p>
-              </div>
-              {returnInspectionItems.length > 0 && (
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setAllInspectionItems(true)}
-                    className="px-4 py-2 rounded-lg border-2 border-green-500 text-green-700 hover:bg-green-50 font-bold text-sm transition-colors"
-                  >
-                    {lang === 'fr' ? 'Tout conforme' : 'الكل مطابق'}
-                  </button>
-                  <button
-                    onClick={() => setAllInspectionItems(false)}
-                    className="px-4 py-2 rounded-lg border-2 border-red-300 text-red-700 hover:bg-red-50 font-bold text-sm transition-colors"
-                  >
-                    {lang === 'fr' ? 'Tout décocher' : 'إلغاء تحديد الكل'}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {returnInspectionItems.length === 0 ? (
-              <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200">
-                <p className="font-bold text-slate-600">
-                  {lang === 'fr'
-                    ? 'Aucun point de contrôle disponible pour cette réservation.'
-                    : 'لا توجد عناصر فحص متاحة لهذا الحجز.'}
-                </p>
-              </div>
-            ) : (
-              returnChecklistCategories
-                .filter(category => category.items.length > 0)
-                .map(category => {
-                  const categoryCheckedCount = category.items.filter(i => i.checked).length;
-
-                  return (
-                    <div key={category.key} className="bg-white rounded-2xl shadow-lg p-6 border border-slate-200">
-                      <h5 className="text-lg font-black text-slate-900 mb-4 flex items-center gap-2">
-                        {category.icon} {category.title}
-                        <span className="ml-auto text-sm font-bold text-slate-500">
-                          {categoryCheckedCount} / {category.items.length}
-                        </span>
-                      </h5>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                        {category.items.map(item => (
-                          <div
-                            key={item.id}
-                            onClick={() => handleInspectionItemToggle(item.id)}
-                            role="checkbox"
-                            aria-checked={item.checked}
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                handleInspectionItemToggle(item.id);
-                              }
-                            }}
-                            className={`flex items-center gap-3 p-3 border-2 rounded-lg cursor-pointer transition-all ${
-                              item.checked
-                                ? 'border-green-500 bg-green-50'
-                                : 'border-red-300 bg-red-50'
-                            }`}
-                          >
-                            <div
-                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                                item.checked ? 'border-green-500 bg-green-500' : 'border-red-300 bg-red-300'
-                              }`}
-                            >
-                              {item.checked && <Check className="w-3 h-3 text-white" />}
-                            </div>
-                            <span className={`font-bold flex-1 ${item.checked ? 'text-green-800' : 'text-red-800'}`}>
-                              {item.name}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })
-            )}
-          </div>
-
-          {/* Signature */}
-          <div className="bg-indigo-50 rounded-2xl p-6 border border-indigo-200">
-            <h4 className="text-lg font-black text-indigo-900 mb-4">
-              ✍️ {lang === 'fr' ? 'Signature du Client' : 'توقيع العميل'}
-            </h4>
-            <div className="w-full max-w-2xl mx-auto">
-            <SignaturePad lang={lang} accent="indigo" heightClass="h-56 sm:h-72" onSignatureChange={setSignature} />
-          </div>
-          </div>
-
-          {/* Notes */}
-          <div>
-            <label className="block font-bold text-slate-900 mb-2">
-              📝 {lang === 'fr' ? 'Note (Optionnel)' : 'ملاحظة (اختياري)'}
-            </label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              rows={3}
-              placeholder={lang === 'fr' ? 'Observations supplémentaires...' : 'ملاحظات إضافية...'}
-            />
-          </div>
+          </Section>
         </div>
 
-        {/* Error Message Display */}
-        {errorMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-red-50 border-2 border-red-300 rounded-lg p-4 mb-4"
-          >
-            <p className="text-red-700 font-bold text-sm">
-              ❌ {lang === 'fr' ? 'Erreur' : 'خطأ'}: {errorMessage}
-            </p>
-            <p className="text-red-600 text-xs mt-2">
-              {lang === 'fr' 
-                ? 'Vérifiez votre connexion et les données saisies. Voir la console pour plus de détails.'
-                : 'تحقق من الاتصال والبيانات المدخلة. راجع وحدة التحكم لمزيد من التفاصيل.'}
-            </p>
-          </motion.div>
-        )}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <Section title={T('Date de retour', 'تاريخ العودة')} icon={CalendarDays}>
+            <div className="p-4 sm:p-5 space-y-3">
+              <p className="text-[12px] text-saas-text-muted">
+                {T('Départ', 'المغادرة')} : <span className="font-semibold text-saas-text-main">{fmtDate(reservation.step1?.departureDate)} · {fmtTime(reservation.step1?.departureTime)}</span>
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={T('Date', 'التاريخ')}><Input type="date" value={returnDate} onChange={e => setReturnDate(e.target.value)} /></Field>
+                <Field label={T('Heure', 'الوقت')}><Input type="time" value={returnTime} onChange={e => setReturnTime(e.target.value)} /></Field>
+              </div>
+            </div>
+          </Section>
 
-        <div className="flex gap-3 mt-6">
-          <button
-            onClick={onClose}
-            disabled={isLoading}
-            className="flex-1 bg-slate-200 hover:bg-slate-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 font-bold py-3 px-4 rounded-lg transition-colors"
-          >
-            {lang === 'fr' ? 'Annuler' : 'إلغاء'}
-          </button>
-          <button
-            onClick={handleComplete}
-            disabled={isLoading}
-            className="flex-1 btn-saas-primary disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-          >
-            {isLoading ? (
-              <>
-                <span className="animate-spin">⏳</span>
-                {lang === 'fr' ? 'Traitement...' : 'جاري المعالجة...'}
-              </>
-            ) : (
-              <>✅ {lang === 'fr' ? 'Terminer la Location' : 'إنهاء التأجير'}</>
-            )}
-          </button>
+          <Section title={T('Frais de clôture', 'رسوم الإغلاق')} icon={Coins}>
+            <div className="p-4 sm:p-5 space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={T('Km excédentaires (DA)', 'كم زائدة (دج)')}>
+                  <Input type="number" min={0} value={excessMileage} onChange={e => setExcessMileage(e.target.value)} placeholder="0" dir="ltr" />
+                </Field>
+                <Field label={T('Carburant manquant (DA)', 'وقود ناقص (دج)')}>
+                  <Input type="number" min={0} value={missingFuel} onChange={e => setMissingFuel(e.target.value)} placeholder="0" dir="ltr" />
+                </Field>
+              </div>
+              <div className="ds-well flex items-center justify-between px-3 py-2.5">
+                <span className="text-[12px] text-saas-text-muted">{T('Total des frais', 'إجمالي الرسوم')}</span>
+                <span className="font-display text-base font-bold text-saas-text-main ds-num">{formatAmount(totalFees)} DA</span>
+              </div>
+            </div>
+          </Section>
         </div>
-      </motion.div>
-    </motion.div>
+
+        <ChecklistEditor items={items} onChange={setItems} T={T} loading={loadingItems} />
+
+        <Section title={T('Signature du client', 'توقيع العميل')} icon={PenLine}>
+          <div className="p-4 sm:p-5">
+            <div className="mx-auto w-full max-w-2xl">
+              <SignaturePad lang={lang} accent="indigo" heightClass="h-48 sm:h-60" onSignatureChange={setSignature} />
+            </div>
+          </div>
+        </Section>
+
+        <Field label={T('Notes', 'ملاحظات')}>
+          <Textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder={T('Observations au retour…', 'ملاحظات عند العودة…')} />
+        </Field>
+
+        {errorMessage && <Notice tone="error">{errorMessage}</Notice>}
+      </div>
+    </Modal>
   );
 };
