@@ -95,12 +95,14 @@ export const WebsiteOrders: React.FC<WebsiteOrdersProps> = ({ lang, onOrdersChan
   };
 
   const filteredOrders = orders.filter(order => {
-    const matchesSearch =
-      order.step2.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.step2.lastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.car.brand.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.car.model.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (order.car.registration || '').toLowerCase().includes(searchQuery.toLowerCase());
+    // `order.car` est la ligne brute de la table cars (plate_number, pas
+    // registration) et peut être vide si le véhicule a été supprimé.
+    const q = searchQuery.trim().toLowerCase();
+    const car = (order.car || {}) as any;
+    const matchesSearch = !q || [
+      order.step2?.firstName, order.step2?.lastName, order.step2?.phone,
+      car.brand, car.model, car.plate_number, car.registration,
+    ].some(v => String(v ?? '').toLowerCase().includes(q));
 
     return matchesSearch && matchesTab(order.status, filterStatus);
   });
