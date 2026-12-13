@@ -89,9 +89,9 @@ export const Website: React.FC<WebsiteProps> = ({
       <motion.nav
         className="sticky top-0 z-50"
         animate={{
-          backgroundColor: isScrolled ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.85)',
-          borderBottomColor: isScrolled ? 'rgba(226, 232, 240, 1)' : 'rgba(226, 232, 240, 0.6)',
-          boxShadow: isScrolled ? '0 8px 24px -12px rgba(15, 23, 42, 0.18)' : '0 0 0 rgba(0, 0, 0, 0)',
+          backgroundColor: isScrolled ? 'rgba(14, 14, 17, 0.92)' : 'rgba(14, 14, 17, 0.72)',
+          borderBottomColor: isScrolled ? 'rgba(255, 255, 255, 0.10)' : 'rgba(255, 255, 255, 0.05)',
+          boxShadow: isScrolled ? '0 8px 24px -12px rgba(0, 0, 0, 0.54)' : '0 0 0 rgba(0, 0, 0, 0)',
         }}
         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
         // Fond blanc de base : garantit une navbar opaque même avant que
@@ -101,8 +101,8 @@ export const Website: React.FC<WebsiteProps> = ({
           borderBottomWidth: 1,
           borderBottomStyle: 'solid',
           backdropFilter: 'blur(16px)',
-          backgroundColor: 'rgba(255, 255, 255, 0.9)',
-          borderBottomColor: 'rgba(226, 232, 240, 0.8)',
+          backgroundColor: 'rgba(14, 14, 17, 0.85)',
+          borderBottomColor: 'rgba(255, 255, 255, 0.08)',
         }}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -153,7 +153,7 @@ export const Website: React.FC<WebsiteProps> = ({
                       layoutId="nav-pill"
                       className="absolute inset-0 rounded-lg"
                       style={{
-                        background: 'rgba(234, 88, 12, 0.12)',
+                        background: 'rgba(200, 16, 46, 0.12)',
                         border: '1px solid var(--color-vel-border-red)',
                       }}
                       transition={{ type: 'spring', stiffness: 380, damping: 32 }}
@@ -166,7 +166,7 @@ export const Website: React.FC<WebsiteProps> = ({
                       className="absolute -bottom-px left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full"
                       style={{
                         background: 'var(--color-vel-cta)',
-                        boxShadow: '0 0 8px rgba(234, 88, 12, 0.5)',
+                        boxShadow: '0 0 8px rgba(200, 16, 46, 0.5)',
                       }}
                       transition={{ type: 'spring', stiffness: 380, damping: 32 }}
                     />
@@ -186,7 +186,7 @@ export const Website: React.FC<WebsiteProps> = ({
                   style={{
                     fontFamily: 'var(--font-display)',
                     border: '1px solid var(--color-vel-border-red)',
-                    background: 'rgba(234, 88, 12, 0.08)',
+                    background: 'rgba(200, 16, 46, 0.08)',
                   }}
                   aria-label={lang === 'fr' ? 'التبديل إلى العربية' : 'Passer en français'}
                 >
@@ -313,19 +313,16 @@ export const Website: React.FC<WebsiteProps> = ({
       </AnimatePresence>
 
       {/* ── FOOTER ──
-          Bande sombre (#1A1A1A) comme le site de référence. On re-scope les
+          Bande sombre (#08080A) comme le site de référence. On re-scope les
           jetons de texte vel-* vers des valeurs claires UNIQUEMENT ici, pour
           que les `text-vel-*` du footer restent lisibles sur le noir. */}
       <footer
         style={{
-          background: '#1A1A1A',
+          background: '#08080A',
           borderTop: '1px solid rgba(255, 255, 255, 0.08)',
           '--color-vel-surface': 'rgba(255, 255, 255, 0.06)',
           '--color-vel-border': 'rgba(255, 255, 255, 0.10)',
-          '--color-vel-ink': '#F8FAFC',
-          '--color-vel-slate': '#CBD5E1',
-          '--color-vel-muted': '#94A3B8',
-          '--color-vel-dim': '#64748B',
+
         } as React.CSSProperties}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
@@ -335,7 +332,7 @@ export const Website: React.FC<WebsiteProps> = ({
               <div className="mb-4">
                 <SiteLogo logo={siteLogo} name={websiteSettings?.name} lang={lang} height={52} />
               </div>
-              <div className="w-12 h-0.5 mb-4" style={{ background: 'var(--color-vel-cta)', boxShadow: '0 0 10px rgba(234, 88, 12, 0.5)' }} />
+              <div className="w-12 h-0.5 mb-4" style={{ background: 'var(--color-vel-cta)', boxShadow: '0 0 10px rgba(200, 16, 46, 0.5)' }} />
               <p className="text-vel-muted text-sm leading-relaxed">{websiteSettings?.description}</p>
             </div>
 
@@ -412,7 +409,7 @@ export const Website: React.FC<WebsiteProps> = ({
                 )}
                 {contactInfo?.whatsapp && (
                   <a href={`https://wa.me/${contactInfo.whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer"
-                    className="w-10 h-10 vel-glass rounded-lg flex items-center justify-center text-vel-muted hover:text-green-600 transition-all text-xs font-bold">
+                    className="w-10 h-10 vel-glass rounded-lg flex items-center justify-center text-vel-muted hover:text-emerald-400 transition-all text-xs font-bold">
                     wa
                   </a>
                 )}

@@ -16,51 +16,48 @@
      Dérivée du logo : fond noir · lettrage chrome · accent cramoisi profond.
      Le rouge est RARE : il signale l'action et l'état actif, jamais le décor. */
 
-  /* Surfaces — skin clair "orange & ardoise" (cf. site de référence KREYALOC).
-     Le site public est désormais CLAIR : fond blanc, cartes blanches, sections
-     ardoise très claires. Les noms vel-* historiques sont conservés. */
-  --color-vel-void:        #FFFFFF;  /* fond de page (blanc) */
-  --color-vel-abyss:       #F8FAFC;  /* bandes / sections alternées (slate-50) */
-  --color-vel-deep:        #F1F5F9;  /* creux, pistes de champs (slate-100) */
-  --color-vel-surface:     #FFFFFF;  /* cartes (blanches, élévation par l'ombre) */
-  --color-vel-elevated:    #FFFFFF;  /* cartes survolées, modales, champs */
+  /* Surfaces — skin "carbone" partagé avec le back-office (MASTER.md) :
+     noir profond, cartes graphite, élévation par la lumière (bordure claire). */
+  --color-vel-void:        #0E0E11;  /* fond de page (= admin carbone) */
+  --color-vel-abyss:       #121216;  /* bandes / sections alternées */
+  --color-vel-deep:        #1A1A20;  /* creux, pistes de champs */
+  --color-vel-surface:     #151519;  /* cartes */
+  --color-vel-elevated:    #1C1C22;  /* cartes survolées, modales, champs */
 
-  --color-vel-primary:     #0F172A;  /* titres, nav (slate-900) */
+  --color-vel-primary:     #F5F6F7;  /* titres, nav */
 
-  /* Orange — échelle d'accent (orange-600/700, cf. site de référence #EA580C).
-     -cta        = orange de REMPLISSAGE (boutons, aplats ; texte blanc dessus).
-     -cta-bright = orange de TEXTE / liens sur fond clair. */
-  --color-vel-cta:         #EA580C;
-  --color-vel-cta-deep:    #C2410C;
-  --color-vel-cta-bright:  #EA580C;
+  /* Rouge sang — RARE : action et état actif uniquement.
+     -cta        = rouge de REMPLISSAGE (texte blanc dessus).
+     -cta-bright = rouge de TEXTE / liens sur fond sombre (AA). */
+  --color-vel-cta:         #C8102E;
+  --color-vel-cta-deep:    #8A0A1C;
+  --color-vel-cta-bright:  #FF4D52;
 
-  /* Chrome — lettrage sombre (ardoise) sur fond clair */
-  --color-vel-chrome:      #0F172A;
-  --color-vel-silver:      #64748B;
+  --color-vel-chrome:      #E9EBEE;
+  --color-vel-silver:      #9AA0AA;
 
-  /* Alias rétro-compat : les composants qui parlaient encore "gold" pointent
-     désormais vers l'orange. Évite un rename dans 18 fichiers. */
-  --color-vel-gold:        #EA580C;  /* ex-or → orange de texte/accents */
-  --color-vel-gold-light:  #F97316;  /* ex-or clair → orange-500 */
-  --color-vel-gold-dark:   #C2410C;  /* orange-700 */
-  --color-vel-gold-pale:   #FDBA74;  /* orange-300 */
-  --color-vel-gold-glow:   rgba(234, 88, 12, 0.22);
+  /* Alias rétro-compat "gold" → rouge. */
+  --color-vel-gold:        #FF4D52;
+  --color-vel-gold-light:  #FF6B6F;
+  --color-vel-gold-dark:   #C8102E;
+  --color-vel-gold-pale:   #FF9A9D;
+  --color-vel-gold-glow:   rgba(200, 16, 46, 0.25);
 
   --color-vel-black:       #08080A;
   --color-vel-black-deep:  #000000;
 
-  /* Texte — ardoise sur fond clair (AA sur blanc) */
-  --color-vel-ink:         #0F172A;  /* slate-900 — titres, texte principal */
-  --color-vel-slate:       #475569;  /* slate-600 — texte secondaire */
-  --color-vel-muted:       #64748B;  /* slate-500 — texte tertiaire, labels */
-  --color-vel-dim:         #94A3B8;  /* slate-400 — méta, copyright, désactivé */
+  /* Texte — sur fond sombre */
+  --color-vel-ink:         #F5F6F7;
+  --color-vel-slate:       #C7CBD2;
+  --color-vel-muted:       #9BA1AB;
+  --color-vel-dim:         #7A808B;
 
-  --color-vel-glass:            rgba(15, 23, 42, 0.02);
-  --color-vel-glass-gold:       rgba(234, 88, 12, 0.08);
-  --color-vel-border:           #E2E8F0;                  /* slate-200 */
-  --color-vel-border-strong:    #CBD5E1;                  /* slate-300 */
-  --color-vel-border-gold:      rgba(234, 88, 12, 0.35);
-  --color-vel-border-red:       rgba(234, 88, 12, 0.35);
+  --color-vel-glass:            rgba(255, 255, 255, 0.03);
+  --color-vel-glass-gold:       rgba(200, 16, 46, 0.10);
+  --color-vel-border:           rgba(255, 255, 255, 0.09);
+  --color-vel-border-strong:    rgba(255, 255, 255, 0.16);
+  --color-vel-border-gold:      rgba(200, 16, 46, 0.35);
+  --color-vel-border-red:       rgba(200, 16, 46, 0.35);
 
   /* Mouvement — rythme global partagé (cf. MASTER.md §5) */
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
@@ -105,31 +102,31 @@ html[data-surface="site"] body {
   color: var(--color-vel-ink);
 }
 
-/* Le site public utilise Barlow / Barlow Condensed (skin de référence) ; le
-   back-office garde DM Sans / Space Grotesk. On surcharge donc les variables de
-   police uniquement sous la surface "site". */
+/* Le site public partage désormais les polices du back-office
+   (DM Sans / Space Grotesk) : une seule identité typographique. */
 html[data-surface="site"] {
-  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Barlow Condensed", "Barlow", sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", "DM Sans", sans-serif;
+  color-scheme: dark;
 }
 
 .font-display { font-family: var(--font-display); }
 /* Alias de la police condensée du site de référence (titres à fort impact). */
-html[data-surface="site"] .font-cond { font-family: "Barlow Condensed", sans-serif; }
+html[data-surface="site"] .font-cond { font-family: var(--font-display); letter-spacing: -0.01em; }
 
-/* ── Lettrage titre : ardoise pleine sur fond clair (ex-dégradé chrome) ── */
+/* ── Lettrage titre : dégradé chrome sur fond sombre ── */
 .text-chrome {
-  background: none;
-  -webkit-background-clip: border-box;
-  background-clip: border-box;
-  color: var(--color-vel-primary);
+  background: linear-gradient(180deg, #FFFFFF 0%, #E9EBEE 45%, #9AA0AA 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 /* ── Carte claire (blanche, bord ardoise, ombre douce) ── */
 .vel-glass {
-  background: var(--color-vel-surface);
+  background: linear-gradient(180deg, rgba(255,255,255,0.025), rgba(255,255,255,0) 40%), var(--color-vel-surface);
   border: 1px solid var(--color-vel-border);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 24px -14px rgba(15, 23, 42, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 1px 2px rgba(0,0,0,0.4), 0 16px 32px -18px rgba(0,0,0,0.7);
 }
 
 .vel-glass-gold {
@@ -139,8 +136,8 @@ html[data-surface="site"] .font-cond { font-family: "Barlow Condensed", sans-ser
 
 /* ── Encart accent orange ── */
 .vel-glass-accent {
-  background: rgba(234, 88, 12, 0.06);
-  border: 1px solid rgba(234, 88, 12, 0.20);
+  background: rgba(200, 16, 46, 0.06);
+  border: 1px solid rgba(200, 16, 46, 0.20);
 }
 
 /* ── Bouton CTA principal (orange plein, texte blanc) ── */
@@ -161,11 +158,11 @@ html[data-surface="site"] .font-cond { font-family: "Barlow Condensed", sans-ser
   overflow: hidden;
   cursor: pointer;
   background: var(--color-vel-cta);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 1px 2px rgba(0,0,0,0.4);
 }
 .btn-vel-cta:hover {
   background: var(--color-vel-cta-deep);
-  box-shadow: 0 10px 24px -8px rgba(234, 88, 12, 0.45);
+  box-shadow: 0 10px 24px -8px rgba(200, 16, 46, 0.45);
   transform: translateY(-1px);
 }
 .btn-vel-cta:active { transform: scale(0.97); }
@@ -184,13 +181,13 @@ html[data-surface="site"] .font-cond { font-family: "Barlow Condensed", sans-ser
   justify-content: center;
   gap: 0.5rem;
   cursor: pointer;
-  background: #FFFFFF;
+  background: var(--color-vel-surface);
   border: 1px solid var(--color-vel-border-strong);
 }
 .btn-vel-outline-cyan:hover {
   border-color: var(--color-vel-cta);
   color: var(--color-vel-cta);
-  background: #FFF7ED;
+  background: rgba(200, 16, 46, 0.08);
 }
 .btn-vel-outline-cyan:active { transform: scale(0.97); }
 .btn-vel-outline-cyan:focus-visible { outline: 2px solid var(--color-vel-cta); outline-offset: 2px; }
@@ -207,11 +204,11 @@ html[data-surface="site"] .font-cond { font-family: "Barlow Condensed", sans-ser
          active:scale-95 flex items-center justify-center gap-2 cursor-pointer;
   color: #FFFFFF;
   background: var(--color-vel-cta);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 1px 2px rgba(0,0,0,0.4);
 }
 .btn-vel-gold:hover {
   background: var(--color-vel-cta-deep);
-  box-shadow: 0 10px 24px -8px rgba(234, 88, 12, 0.45);
+  box-shadow: 0 10px 24px -8px rgba(200, 16, 46, 0.45);
   transform: translateY(-1px);
 }
 
@@ -221,12 +218,13 @@ html[data-surface="site"] .font-cond { font-family: "Barlow Condensed", sans-ser
          px-8 py-4 rounded-xl transition-all duration-200
          active:scale-95 flex items-center justify-center gap-2 cursor-pointer;
   color: #FFFFFF;
-  background: #1A1A1A;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+  background: #24242B;
+  border: 1px solid rgba(255,255,255,0.12);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.4);
 }
 .btn-vel-black:hover {
-  background: #0F172A;
-  box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.4);
+  background: #2C2C34;
+  box-shadow: 0 10px 24px -10px rgba(0,0,0,0.7);
   transform: translateY(-1px);
 }
 
@@ -235,13 +233,13 @@ html[data-surface="site"] .font-cond { font-family: "Barlow Condensed", sans-ser
   @apply relative overflow-hidden font-display font-bold tracking-wide
          text-vel-slate px-8 py-4 rounded-xl transition-all duration-200
          active:scale-95 flex items-center justify-center gap-2 cursor-pointer;
-  background: #FFFFFF;
+  background: var(--color-vel-surface);
   border: 1px solid var(--color-vel-border);
 }
 .btn-vel-ghost:hover {
   border-color: var(--color-vel-cta);
   color: var(--color-vel-cta);
-  background: #FFF7ED;
+  background: rgba(200, 16, 46, 0.08);
 }
 
 /* ── Focus visible global (site public) ── */
@@ -256,8 +254,8 @@ html[data-surface="site"] .font-cond { font-family: "Barlow Condensed", sans-ser
 ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
 
-html[data-surface="site"] ::-webkit-scrollbar-track { background: #F1F5F9; }
-html[data-surface="site"] ::-webkit-scrollbar-thumb { background: #CBD5E1; }
+html[data-surface="site"] ::-webkit-scrollbar-track { background: #0E0E11; }
+html[data-surface="site"] ::-webkit-scrollbar-thumb { background: #2A2A31; }
 html[data-surface="site"] ::-webkit-scrollbar-thumb:hover { background: var(--color-vel-cta); }
 
 /* ── RTL Support ── */
@@ -374,7 +372,7 @@ html[data-admin-theme="carbon"] .res-card:hover {
 /* ── Calendrier du wizard de réservation (react-day-picker, thème sombre) ── */
 .wizard-calendar .rdp-root {
   --rdp-accent-color: var(--color-vel-cta);
-  --rdp-accent-background-color: rgba(234, 88, 12, 0.14);
+  --rdp-accent-background-color: rgba(200, 16, 46, 0.14);
   --rdp-day-height: 42px;
   --rdp-day-width: 42px;
   --rdp-day_button-border-radius: 10px;
@@ -397,21 +395,21 @@ html[data-admin-theme="carbon"] .res-card:hover {
 .wizard-calendar .rdp-chevron { fill: var(--color-vel-cta-bright); }
 .wizard-calendar .rdp-day_button { cursor: pointer; transition: background var(--dur-micro) var(--ease-enter); }
 .wizard-calendar .rdp-day:not(.rdp-disabled) .rdp-day_button:hover {
-  background: rgba(234, 88, 12, 0.14);
+  background: rgba(200, 16, 46, 0.14);
 }
 .wizard-calendar .rdp-disabled { opacity: 0.4; }
 .wizard-calendar .rdp-disabled .rdp-day_button { cursor: not-allowed; text-decoration: line-through; }
 /* Jours déjà réservés : gris barré, distinct du passé et de l'orange sélectionné */
 .wizard-calendar .wizard-day-blocked { opacity: 1; }
 .wizard-calendar .wizard-day-blocked .rdp-day_button {
-  background: rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--color-vel-dim);
   text-decoration: line-through;
   cursor: not-allowed;
 }
 /* Plage survolée entre le 1er et le 2e clic */
 .wizard-calendar .wizard-day-preview:not(.rdp-selected):not(.wizard-day-blocked) .rdp-day_button {
-  background: rgba(234, 88, 12, 0.10);
+  background: rgba(200, 16, 46, 0.10);
   border-radius: 0;
 }
 
@@ -438,23 +436,23 @@ html[data-admin-theme="carbon"] .res-card:hover {
 
 /* Pulsation de la lueur orange — points d'état "live" uniquement */
 @keyframes vel-pulse-red {
-  0%, 100% { opacity: 1;   box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.5); }
-  50%      { opacity: 0.7; box-shadow: 0 0 0 6px rgba(234, 88, 12, 0); }
+  0%, 100% { opacity: 1;   box-shadow: 0 0 0 0 rgba(200, 16, 46, 0.5); }
+  50%      { opacity: 0.7; box-shadow: 0 0 0 6px rgba(200, 16, 46, 0); }
 }
 .vel-pulse-red { animation: vel-pulse-red 2s var(--ease-enter) infinite; }
 
 /* Grille de fond façon piste — décor de section, très basse opacité (ardoise) */
 .vel-grid-bg {
   background-image:
-    linear-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
   background-size: 64px 64px;
   mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
 }
 
 /* Halo orange diffus derrière le hero */
 .vel-halo-red {
-  background: radial-gradient(ellipse 60% 50% at 50% 40%, rgba(234, 88, 12, 0.12), transparent 70%);
+  background: radial-gradient(ellipse 60% 50% at 50% 40%, rgba(200, 16, 46, 0.18), transparent 70%);
 }
 
 /* ── Reduced motion : coupe tout, le contenu reste immédiatement lisible ── */
@@ -566,3 +564,53 @@ html, body { max-width: 100%; overflow-x: hidden; }
   html:not([data-surface="site"]) .max-h-\[90vh\],
   html:not([data-surface="site"]) .max-h-\[95vh\] { max-height: calc(100dvh - 1rem); }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SITE PUBLIC — finitions carbone (partagées avec le back-office)
+   ═══════════════════════════════════════════════════════════════════════════ */
+html[data-surface="site"] .custom-scrollbar::-webkit-scrollbar-thumb { background: #2A2A31; }
+html[data-surface="site"] .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--color-vel-cta); }
+html[data-surface="site"] ::selection { background: rgba(200, 16, 46, 0.45); color: #FFFFFF; }
+
+/* Champs natifs (date, select) lisibles sur fond sombre */
+html[data-surface="site"] input,
+html[data-surface="site"] select,
+html[data-surface="site"] textarea { color-scheme: dark; }
+html[data-surface="site"] select option { background: #151519; color: #F5F6F7; }
+
+/* Carte véhicule : levée + liseré rouge + lueur au survol (comme .res-card carbone) */
+.vel-lift {
+  transition: transform 320ms var(--ease-enter), box-shadow 320ms var(--ease-enter), border-color 320ms var(--ease-enter);
+}
+.vel-lift:hover {
+  transform: translateY(-4px);
+  border-color: var(--color-vel-border-red);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 22px 50px -12px rgba(0, 0, 0, 0.75),
+    0 0 28px -8px rgba(200, 16, 46, 0.45);
+}
+
+/* Titre de section : petite barre rouge animée (signature carbone) */
+.vel-eyebrow {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  font-family: var(--font-display); font-weight: 700;
+  font-size: 0.72rem; letter-spacing: 0.22em; text-transform: uppercase;
+  color: var(--color-vel-cta-bright);
+}
+.vel-eyebrow::before {
+  content: ''; width: 1.5rem; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--color-vel-cta), var(--color-vel-cta-bright));
+}
+
+/* Lueur ambiante rouge qui dérive lentement derrière les sections clés */
+@keyframes vel-drift {
+  0%, 100% { transform: translate3d(-4%, 0, 0) scale(1); opacity: 0.8; }
+  50%      { transform: translate3d(4%, -3%, 0) scale(1.08); opacity: 1; }
+}
+.vel-ambient {
+  position: absolute; pointer-events: none; border-radius: 9999px; filter: blur(60px);
+  background: radial-gradient(circle, rgba(200, 16, 46, 0.22), transparent 65%);
+  animation: vel-drift 14s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .vel-ambient { animation: none; } }

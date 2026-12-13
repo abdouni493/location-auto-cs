@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Language, Agency, Car, SpecialOffer } from '../../types';
-import { motion, useScroll, useTransform } from 'motion/react';
+import { motion } from 'motion/react';
 import {
-  ChevronDown, Zap, ArrowRight, Car as CarIcon, MapPin, CalendarDays, Search,
+  Zap, ArrowRight, Car as CarIcon, MapPin, CalendarDays, Search,
   Check, ShieldCheck, Headphones, Receipt, Gem, Wallet, Headset,
 } from 'lucide-react';
 import { DatabaseService } from '../../services/DatabaseService';
@@ -21,8 +21,8 @@ const C = {
   gold:      'var(--color-vel-cta)',
   black:     '#FFFFFF',   // texte posé sur les aplats rouges (5.9:1)
   amber:     'var(--color-vel-cta-deep)',
-  accentDim: 'rgba(234, 88, 12, 0.12)',
-  amberDim:  'rgba(234, 88, 12, 0.08)',
+  accentDim: 'rgba(200, 16, 46, 0.12)',
+  amberDim:  'rgba(200, 16, 46, 0.08)',
   bg:        'var(--color-vel-void)',
   surface:   'var(--color-vel-surface)',
 };
@@ -41,7 +41,7 @@ function HeroVisual() {
         animate={{ rotate: 360 }}
         transition={{ duration: 28, repeat: Infinity, ease: 'linear' }}
         className="absolute w-[400px] h-[400px] rounded-full"
-        style={{ border: '1px solid rgba(234, 88, 12, 0.09)' }}
+        style={{ border: '1px solid rgba(200, 16, 46, 0.09)' }}
       >
         <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full"
           style={{ background: C.accent, boxShadow: `0 0 14px ${C.accent}` }} />
@@ -52,7 +52,7 @@ function HeroVisual() {
         animate={{ rotate: -360 }}
         transition={{ duration: 18, repeat: Infinity, ease: 'linear' }}
         className="absolute w-[290px] h-[290px] rounded-full"
-        style={{ border: '1px dashed rgba(234, 88, 12, 0.2)' }}
+        style={{ border: '1px dashed rgba(200, 16, 46, 0.2)' }}
       >
         <div className="absolute top-0 right-6 w-2 h-2 rounded-full"
           style={{ background: C.amber, boxShadow: `0 0 10px ${C.amber}` }} />
@@ -63,7 +63,7 @@ function HeroVisual() {
         animate={{ scale: [1, 1.07, 1], opacity: [0.35, 0.65, 0.35] }}
         transition={{ duration: 3, repeat: Infinity }}
         className="absolute w-[180px] h-[180px] rounded-full"
-        style={{ border: '1px solid rgba(234, 88, 12, 0.3)' }}
+        style={{ border: '1px solid rgba(200, 16, 46, 0.3)' }}
       />
 
       {/* Corner accent dots */}
@@ -95,7 +95,7 @@ function BookingSearchPanel({ lang, agencies, onSearch, hasBg }: {
   // Champs posés sur le panneau translucide : un fond blanc à 80 % + flou
   // gardent l'effet verre tout en tenant le contraste du texte (saisies en
   // `font-bold` sur `vel-ink`, soit >12:1 — lisibles par-dessus le hero).
-  const fieldBase = "w-full px-4 py-3 rounded-xl border border-vel-border-strong bg-white/80 backdrop-blur-sm text-sm font-bold text-vel-ink outline-none hover:border-vel-cta focus:border-vel-cta focus:ring-4 focus:ring-vel-cta/15 transition-all duration-200";
+  const fieldBase = "w-full px-4 py-3 rounded-xl border border-vel-border-strong bg-vel-deep/80 backdrop-blur-sm text-sm font-semibold text-vel-ink outline-none hover:border-vel-cta focus:border-vel-cta focus:ring-4 focus:ring-vel-cta/15 transition-all duration-200";
   const selectClass = `${fieldBase} cursor-pointer`;
   const inputClass = fieldBase;
 
@@ -153,11 +153,13 @@ function BookingSearchPanel({ lang, agencies, onSearch, hasBg }: {
       // flou + le voile blanc à 72 % maintiennent le texte au contraste AA.
       className="relative z-20 rounded-3xl p-6 sm:p-8 backdrop-blur-2xl backdrop-saturate-150"
       style={{
-        background: 'linear-gradient(160deg, rgba(255,255,255,0.82), rgba(255,255,255,0.66))',
-        border: '1px solid rgba(255, 255, 255, 0.65)',
-        boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.25), inset 0 1px 0 rgba(255,255,255,0.9)',
+        background: 'linear-gradient(160deg, rgba(28,28,34,0.88), rgba(21,21,25,0.78))',
+        border: '1px solid rgba(255, 255, 255, 0.10)',
+        boxShadow: '0 30px 60px -18px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(200, 16, 46, 0.10), inset 0 1px 0 rgba(255,255,255,0.06)',
       }}
     >
+      <span aria-hidden="true" className="absolute inset-x-8 top-0 h-px"
+        style={{ background: 'linear-gradient(90deg, transparent, var(--color-vel-cta), transparent)' }} />
       <p className="text-xs font-bold tracking-[0.2em] uppercase mb-5 flex items-center gap-2"
         style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
         <Search size={14} className="animate-pulse" />
@@ -191,7 +193,7 @@ function BookingSearchPanel({ lang, agencies, onSearch, hasBg }: {
             // (Un dégradé vers le rouge clair ferait tomber le texte sous 3.3:1.)
             background: `linear-gradient(135deg, ${C.gold}, ${C.amber})`,
             color: C.black,
-            boxShadow: isValid ? '0 6px 20px rgba(234, 88, 12, 0.35)' : 'none',
+            boxShadow: isValid ? '0 6px 20px rgba(200, 16, 46, 0.35)' : 'none',
           }}
         >
           {{ fr: 'Suivant', ar: 'التالي' }[lang]} <ArrowRight size={16} />
@@ -220,7 +222,9 @@ function BookingSearchPanel({ lang, agencies, onSearch, hasBg }: {
  * ne sert plus qu'à ce marquage : RPC absente ou en échec → aucun bandeau, la
  * grille reste complète.
  */
-function AvailableCarsSection({ lang, cars, specialOffers, onSelectCar }: {
+function AvailableCarsSection({ lang, cars, specialOffers, onSelectCar, embedded = false }: {
+  /** Rendu sans fond ni grandes marges : posé directement sous le panneau de réservation. */
+  embedded?: boolean;
   lang: Language;
   cars: Car[];
   specialOffers: SpecialOffer[];
@@ -240,32 +244,40 @@ function AvailableCarsSection({ lang, cars, specialOffers, onSelectCar }: {
     return () => { cancelled = true; };
   }, []);
 
-  const fleet = cars.filter(c => c.status !== 'maintenance');
-  const isBusyToday = (id: string) => !!unavailableIds?.includes(id);
+  // TOUTE la flotte de l'agence (hors véhicules masqués du site, déjà filtrés
+  // en amont). Les voitures libres aujourd'hui passent en tête ; celles en
+  // maintenance ou déjà louées restent visibles avec le bandeau « occupée ».
+  const isBusyToday = (id: string) =>
+    !!unavailableIds?.includes(id) || cars.find(c => c.id === id)?.status === 'maintenance';
+  const fleet = [...cars].sort((a, b) => Number(isBusyToday(a.id)) - Number(isBusyToday(b.id)));
   const freeToday = fleet.filter(c => !isBusyToday(c.id));
 
   return (
-    <section id="voitures-disponibles" className="relative py-20 px-3 sm:px-6 lg:px-8" style={{ background: C.bg }}>
-      <div className="absolute inset-0 pointer-events-none" style={{
-        background: `radial-gradient(ellipse 70% 50% at 50% 0%, ${C.accentDim}, transparent)`,
-      }} />
+    <section id="voitures-disponibles"
+      className={embedded ? 'relative pt-14 scroll-mt-24' : 'relative py-20 px-3 sm:px-6 lg:px-8'}
+      style={embedded ? undefined : { background: C.bg }}>
+      {!embedded && (
+        <div className="absolute inset-0 pointer-events-none" style={{
+          background: `radial-gradient(ellipse 70% 50% at 50% 0%, ${C.accentDim}, transparent)`,
+        }} />
+      )}
 
       <div className="max-w-7xl mx-auto relative z-10">
         <motion.div
           initial={{ opacity: 0, y: 24 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
-          transition={{ duration: 0.6 }}
-          className="text-center mb-12"
+          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+          className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-8"
         >
-          <p className="font-bold text-xs tracking-[0.25em] uppercase mb-4"
-            style={{ color: C.accent, fontFamily: 'var(--font-display)' }}>
-            {{ fr: 'Disponibles maintenant', ar: 'متوفرة الآن' }[lang]}
-          </p>
-          <h2 className="font-black text-3xl sm:text-4xl text-vel-ink" style={{ fontFamily: 'var(--font-display)' }}>
-            {{ fr: 'Nos voitures disponibles', ar: 'سياراتنا المتاحة' }[lang]}
-          </h2>
-          <p className="text-vel-muted mt-3">
+          <div>
+            <p className="vel-eyebrow mb-3">
+              {{ fr: 'Notre flotte', ar: 'أسطولنا' }[lang]}
+            </p>
+            <h2 className="font-bold text-3xl sm:text-4xl text-vel-ink tracking-tight" style={{ fontFamily: 'var(--font-display)' }}>
+              {{ fr: 'Toutes les voitures de l\u2019agence', ar: 'جميع سيارات الوكالة' }[lang]}
+            </h2>
+          <p className="text-vel-muted mt-2 text-sm">
             {loading
               ? { fr: 'Vérification des disponibilités…', ar: 'جاري التحقق من التوفر…' }[lang]
               : fleet.length === 0
@@ -274,6 +286,21 @@ function AvailableCarsSection({ lang, cars, specialOffers, onSelectCar }: {
                   ? `${freeToday.length}/${fleet.length} ${{ fr: 'véhicule(s) prêt(s) à partir aujourd\u2019hui', ar: 'سيارة جاهزة للانطلاق' }[lang]}`
                   : { fr: 'Toutes nos voitures sont prises aujourd\u2019hui — choisissez une autre période ci-dessus.', ar: 'لا توجد سيارة متاحة اليوم — اختر فترة أخرى أعلاه.' }[lang]}
           </p>
+          </div>
+          {fleet.length > 0 && (
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold text-vel-slate"
+                style={{ background: 'var(--color-vel-surface)', border: '1px solid var(--color-vel-border)' }}>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 vel-pulse-red" style={{ boxShadow: 'none' }} />
+                {freeToday.length} {{ fr: 'libres', ar: 'متاحة' }[lang]}
+              </span>
+              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold text-vel-slate"
+                style={{ background: 'var(--color-vel-surface)', border: '1px solid var(--color-vel-border)' }}>
+                <CarIcon size={13} className="text-vel-cta-bright" />
+                {fleet.length} {{ fr: 'au total', ar: 'المجموع' }[lang]}
+              </span>
+            </div>
+          )}
         </motion.div>
 
         {/* Toute la flotte, dans la grille de la page « Offres » : 2 cartes par
@@ -341,9 +368,6 @@ interface WelcomeProps {
 
 export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencies, cars, specialOffers, onSelectCar, onStartRenting, onReserve, onSearch, showcaseImage }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({ target: containerRef });
-  const heroOpacity = useTransform(scrollYProgress, [0, 0.4], [1, 0]);
-  const heroY = useTransform(scrollYProgress, [0, 0.4], [0, -80]);
 
   const hasBg = !!websiteSettings?.landing_background;
 
@@ -390,7 +414,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
           Le panneau de recherche est le PREMIER bloc de la page : il doit être
           visible à l'ouverture, sans avoir à défiler. Le titre et le visuel 3D
           viennent ensuite. */}
-      <section className="relative min-h-screen flex items-start">
+      <section className="relative">
 
         {/* Background image — subtle blur + cinematic dark overlay for readability */}
         {websiteSettings?.landing_background && (
@@ -434,21 +458,34 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
           transform: 'translate(-30%, 30%)',
         }} />
 
-        {/* Filet chrome horizontal (le trait sous le logo) */}
-        <div className="absolute top-[48%] left-0 right-0 h-px pointer-events-none" style={{
-          background: 'linear-gradient(90deg, transparent, rgba(234,88,12,0.5), rgba(233,235,238,0.25), transparent)',
-        }} />
-
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full pt-24 sm:pt-28 pb-24">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full pt-10 sm:pt-14 pb-20">
 
           {/* ── Recherche de disponibilité : agences + période → étape suivante ──
               Placée tout en haut : c'est la première action proposée au visiteur. */}
           <BookingSearchPanel lang={lang} agencies={agencies} onSearch={onSearch} hasBg={hasBg} />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center pt-16">
+          {/* ══ TOUTE LA FLOTTE — directement sous la carte de réservation ══ */}
+          <AvailableCarsSection embedded lang={lang} cars={cars} specialOffers={specialOffers} onSelectCar={onSelectCar} />
+        </div>
+      </section>
+
+      {/* ══ PRÉSENTATION — titre de marque + visuel 3D ══ */}
+      <section className="relative overflow-hidden py-24" style={{
+        background: 'var(--color-vel-abyss)',
+        borderTop: '1px solid var(--color-vel-border)',
+      }}>
+        <div className="vel-ambient w-[520px] h-[520px] -top-40 -right-32" aria-hidden="true" />
+        <div className="absolute inset-0 vel-grid-bg pointer-events-none" aria-hidden="true" />
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
 
             {/* LEFT: Text */}
-            <motion.div style={{ opacity: heroOpacity, y: heroY }} className="space-y-8">
+            <motion.div
+              initial={{ opacity: 0, y: 30 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-80px' }}
+              transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-8">
 
               {/* Badge pill */}
               <motion.div
@@ -532,9 +569,10 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
 
             {/* RIGHT: 3D (Spline) avec repli sur le visuel CSS statique */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.85 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 1.1, delay: 0.25, ease: 'easeOut' }}
+              initial={{ opacity: 0, scale: 0.9 }}
+              whileInView={{ opacity: 1, scale: 1 }}
+              viewport={{ once: true }}
+              transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }}
               className="relative"
             >
               {/* Glow halo */}
@@ -550,24 +588,8 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
 
         </div>
 
-        {/* Scroll indicator */}
-        <motion.div
-          animate={{ y: [0, 10, 0] }}
-          transition={{ duration: 2, repeat: Infinity }}
-          className="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2"
-          style={{ color: C.accent }}
-        >
-          <span className="text-xs tracking-widest uppercase opacity-60" style={{ fontFamily: 'var(--font-display)' }}>
-            {{ fr: 'Défiler', ar: 'مرر' }[lang]}
-          </span>
-          <ChevronDown size={18} />
-        </motion.div>
       </section>
 
-      {/* ══ VOITURES DISPONIBLES ══
-          Juste sous le panneau de recherche : en défilant depuis le filtre, le
-          visiteur tombe directement sur la flotte réellement disponible. */}
-      <AvailableCarsSection lang={lang} cars={cars} specialOffers={specialOffers} onSelectCar={onSelectCar} />
 
       {/* ══ CONFIANCE & CONFORT — cartes à coche ══ */}
       <section className="relative py-24 px-4 sm:px-6 lg:px-8" style={{
@@ -605,8 +627,8 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
                 whileHover={{ y: -6 }}
                 className="relative overflow-hidden rounded-2xl p-7 flex flex-col gap-4 transition-all duration-300 cursor-default"
                 style={{
-                  background: 'rgba(234, 88, 12, 0.04)',
-                  border: '1px solid rgba(234, 88, 12, 0.09)',
+                  background: 'rgba(200, 16, 46, 0.04)',
+                  border: '1px solid rgba(200, 16, 46, 0.09)',
                   backdropFilter: 'blur(12px)',
                 }}
                 onMouseEnter={e => {
@@ -614,7 +636,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
                   (e.currentTarget as HTMLElement).style.boxShadow = `0 0 30px ${C.accent}12`;
                 }}
                 onMouseLeave={e => {
-                  (e.currentTarget as HTMLElement).style.borderColor = 'rgba(234, 88, 12, 0.09)';
+                  (e.currentTarget as HTMLElement).style.borderColor = 'rgba(200, 16, 46, 0.09)';
                   (e.currentTarget as HTMLElement).style.boxShadow = 'none';
                 }}
               >
@@ -677,8 +699,8 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
                 transition={{ duration: 0.55, delay: i * 0.1 }}
                 whileHover="hover"
                 className="group relative rounded-2xl p-6 text-center flex flex-col items-center gap-4 cursor-default"
-                style={{ background: C.surface, border: '1px solid var(--color-vel-border)', boxShadow: '0 1px 2px rgba(15,23,42,0.04)' }}
-                variants={{ hover: { y: -8, boxShadow: `0 18px 40px -12px rgba(234, 88, 12, 0.25)` } }}
+                style={{ background: C.surface, border: '1px solid var(--color-vel-border)', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.12)' }}
+                variants={{ hover: { y: -8, boxShadow: `0 18px 40px -12px rgba(200, 16, 46, 0.25)` } }}
               >
                 <div className="relative">
                   {/* Halo pulsé derrière l'icône */}
@@ -758,7 +780,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ lang, websiteSettings, agencie
               fontFamily: 'var(--font-display)',
               background: `linear-gradient(135deg, ${C.gold}, ${C.accent})`,
               color: C.black,
-              boxShadow: `0 6px 18px rgba(234, 88, 12, 0.28)`,
+              boxShadow: `0 6px 18px rgba(200, 16, 46, 0.28)`,
             }}
           >
             <CarIcon size={20} /> {{ fr: 'Voir tous les véhicules', ar: 'عرض جميع السيارات' }[lang]}
