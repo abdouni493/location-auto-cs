@@ -131,7 +131,7 @@ export const StepAgencies: React.FC = () => {
             </div>
             <p className="px-4 text-xs text-vel-muted">
               {ownerPaysDelivery
-                ? { fr: 'Location de 10 jours ou plus : ces frais ne vous sont pas facturés.', ar: 'كراء 10 أيام أو أكثر: لا تُفوتر عليك هذه الرسوم.' }[lang]
+                ? { fr: 'Livraison à l’aéroport d’Alger pour 10 jours ou plus : ces frais ne vous sont pas facturés.', ar: 'كراء 10 أيام أو أكثر: لا تُفوتر عليك هذه الرسوم.' }[lang]
                 : { fr: 'Ces frais sont ajoutés au total de votre réservation.', ar: 'تُضاف هذه الرسوم إلى مجموع حجزك.' }[lang]}
             </p>
           </div>

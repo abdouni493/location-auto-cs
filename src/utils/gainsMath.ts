@@ -3,9 +3,8 @@ import {
   ConsignmentSummary,
   computeConsignmentSummary,
   estimateCommission,
-  ownerDeliveryFee,
-  clientDeliveryFee,
-  reservationCommission,
+  ownerShareBreakdown,
+  OwnerShareBreakdown,
 } from './consignmentMath';
 
 /**
@@ -253,23 +252,13 @@ export const sumFleetGains = (rows: VehicleGainsRow[]): FleetTotals => {
   };
 };
 
-/** Détail du calcul de commission d'UNE location, prêt à afficher. */
-export interface CommissionBreakdown {
-  /** Base de calcul = total facturé de la location. */
+/** Détail du calcul d'UNE location, prêt à afficher (les 6 étapes + méta). */
+export interface CommissionBreakdown extends OwnerShareBreakdown {
+  /** Base affichée = total facturé de la location. */
   base: number;
-  /** Commission retenue (snapshot figé si la location est clôturée). */
-  commission: number;
-  /** Livraison à charge du propriétaire (locations >= 10 jours). */
-  ownerDelivery: number;
-  /** Livraison facturée au client (locations < 10 jours) — 100 % agence. */
-  clientDelivery: number;
-  /** Base réellement commissionnée = base − frais de livraison payés par le client. */
-  commissionable: number;
-  /** Ce qui revient au propriétaire pour cette location. */
+  /** Alias historique : net propriétaire de la location. */
   ownerPart: number;
-  /** Ce qui revient à l'agence pour cette location. */
-  agencyPart: number;
-  /** Taux effectif de cette location (commission / base). */
+  /** Taux effectif de cette location (commission / total). */
   rate: number;
   /** `true` quand la commission est figée en base (location clôturée). */
   locked: boolean;
@@ -277,61 +266,53 @@ export interface CommissionBreakdown {
   differsFromScale: boolean;
 }
 
-/** Décompose une location conciergerie : base → commission → part propriétaire. */
+/** Décompose une location conciergerie : total → commission → livraison → net. */
 export const commissionBreakdown = (
   reservation: ReservationDetails,
   owner: Pick<CarOwnerInfo, 'commissionType' | 'commissionValue'>,
 ): CommissionBreakdown => {
-  const base = Number(reservation.totalPrice) || 0;
-  const commission = reservationCommission(reservation, owner);
-  const ownerDelivery = ownerDeliveryFee(reservation);
-  // Frais réglés par le client : ils sont dans `base` (facturés) mais reviennent
-  // intégralement à l'agence — ils ne sont donc pas reversés au propriétaire.
-  const clientDelivery = clientDeliveryFee(reservation);
+  const b = ownerShareBreakdown(reservation, owner);
   const locked = reservation.commissionAmount != null && reservation.commissionAmount > 0;
-
   return {
-    base,
-    commission,
-    ownerDelivery,
-    clientDelivery,
-    commissionable: Math.max(0, base - clientDelivery),
-    ownerPart: Math.max(0, base - commission - ownerDelivery - clientDelivery),
-    agencyPart: commission + ownerDelivery + clientDelivery,
-    rate: pct(commission, base),
+    ...b,
+    base: b.total,
+    ownerPart: b.ownerNet,
+    rate: pct(b.commission, b.total),
     locked,
-    differsFromScale: locked && Math.abs(commission - estimateCommission(reservation, owner)) > 0.5,
+    differsFromScale: locked && Math.abs(b.commission - estimateCommission(reservation, owner)) > 0.5,
   };
 };
 
 /**
- * Répartition INDÉPENDANTE agence / propriétaire d'un véhicule en conciergerie,
- * sur toute la période (locations terminées + en cours).
+ * Répartition agence / propriétaire d'un véhicule en conciergerie, sur toute la
+ * période (locations terminées + en cours) :
  *
- *  - Part agence  = commission + frais de livraison facturés au client
- *    (100 % agence) + frais longue durée refacturés au propriétaire.
- *    Le forfait longue durée remplace l'ancienne « livraison à charge du
- *    propriétaire » (il ne faut pas compter les deux). Les dépenses du véhicule
- *    n'y touchent JAMAIS.
- *  - Part propriétaire (brute) = CA − commission − frais de livraison client.
- *  - Part propriétaire (nette) = brute − frais longue durée − dépenses du véhicule.
- *    C'est le propriétaire qui supporte les dépenses de sa voiture.
+ *   CA
+ *   − commission
+ *   − livraison payée par le client
+ *   = part propriétaire avant livraison (ownerGross)
+ *   − livraison payée par le propriétaire
+ *   = net propriétaire des locations (ownerAfterDelivery)
+ *   − dépenses du véhicule
+ *   = net à reverser (ownerNet, peut être négatif)
  *
+ * Part agence = commission + toute la livraison (jamais touchée par les dépenses).
  * Invariant : agencyPart + ownerNet + expenses = CA de la période.
  */
 export interface ConsignmentSplit {
   /** CA des locations non annulées de la période. */
   gross: number;
   commission: number;
+  /** Livraison payée par le propriétaire (cas A) — retirée de sa part. */
   ownerDelivery: number;
-  /** Frais de livraison / restitution facturés au client — 100 % agence. */
+  /** Livraison payée par le client (cas B et C) — 100 % agence. */
   clientDelivery: number;
-  /** Frais longue durée refacturés au propriétaire. */
-  longFee: number;
   /** Part de l'agence — indépendante des dépenses. */
   agencyPart: number;
-  /** Part du propriétaire avant frais longue durée et dépenses. */
+  /** Part du propriétaire avant livraison. */
   ownerGross: number;
+  /** Part du propriétaire après livraison, avant dépenses. */
+  ownerAfterDelivery: number;
   /** Dépenses du véhicule, déduites de la part du propriétaire. */
   expenses: number;
   /** Ce qui revient réellement au propriétaire (peut être négatif). */
@@ -344,32 +325,25 @@ export interface ConsignmentSplit {
 
 export const computeConsignmentSplit = (
   gains: Pick<VehicleGains, 'consignment' | 'expenses'>,
-  longFee = 0,
 ): ConsignmentSplit | null => {
   const c = gains.consignment;
   if (!c) return null;
-  const fee = Math.max(0, Number(longFee) || 0);
   const expenses = Number(gains.expenses) || 0;
   const commission = c.commissionTotal;
-  // Le forfait « longue durée » (fee) est la SEULE refacturation au propriétaire
-  // pour les locations ≥ seuil : il REMPLACE l'ancienne « livraison à charge du
-  // propriétaire ». Les additionner compterait deux fois les mêmes 3 000 DA
-  // (règle propriétaire : « la livraison ne doit pas être ajoutée une deuxième
-  // fois si le forfait par location est déjà comptabilisé »).
-  // Frais de livraison / restitution facturés au client (< 10 jours) : ils sont
-  // compris dans le CA mais reviennent à 100 % à l'agence (règle client).
   const clientDelivery = c.clientDeliveryFeesAll;
-  const agencyPart = commission + clientDelivery + fee;
+  const ownerDelivery = c.ownerDeliveryFeesAll;
+  const agencyPart = commission + clientDelivery + ownerDelivery;
   const ownerGross = c.grossAll - commission - clientDelivery;
-  const ownerNet = ownerGross - fee - expenses;
+  const ownerAfterDelivery = ownerGross - ownerDelivery;
+  const ownerNet = ownerAfterDelivery - expenses;
   return {
     gross: c.grossAll,
     commission,
-    ownerDelivery: 0,                                // fusionnée dans le forfait longue durée
+    ownerDelivery,
     clientDelivery,
-    longFee: fee,
     agencyPart,
     ownerGross,
+    ownerAfterDelivery,
     expenses,
     ownerNet,
     agencyShare: pct(agencyPart, c.grossAll),

@@ -68,11 +68,9 @@ export interface CarOwnerInfo {
   contractUrl?: string;       // 📄 contrat scanné
   privateNotes?: string;
   /**
-   * 🚚 Frais de livraison automatiques (conciergerie).
-   * Quand `deliveryFeeEnabled`, toute réservation dont la durée atteint
-   * `deliveryThresholdDays` se voit ajouter automatiquement des frais de livraison
-   * de `deliveryFeeAmount` DA (à la charge du propriétaire — cf. règle des 10 jours).
-   * L'agence peut désactiver ces frais au dernier écran de création de réservation.
+   * Anciens réglages « livraison automatique » par véhicule (règle « durée
+   * seule »). Conservés tels qu'ils sont en base mais plus utilisés : le payeur
+   * vient de `getFeePayer(lieu, jours)` (utils/deliveryFee).
    */
   deliveryFeeEnabled?: boolean;     // défaut true
   deliveryThresholdDays?: number;   // défaut 10
@@ -575,16 +573,16 @@ export interface ReservationDetails {
   /** Frais de livraison du véhicule (DA). 0 = pas de livraison. */
   deliveryFee?: number;
   /**
-   * Qui paie la livraison. Fixé par un trigger DB à partir de `totalDays` :
-   * >= 10 jours → 'owner' (propriétaire), sinon 'client'. Null si `deliveryFee` = 0.
+   * Colonne héritée (`delivery_fee_payer`, remplie par un ancien trigger selon la
+   * seule durée). NE PAS l'utiliser : le payeur se calcule avec
+   * `getFeePayer(reservationDeliveryPlace(r), r.totalDays)` (utils/deliveryFee).
    */
   deliveryFeePayer?: 'client' | 'owner';
   /**
-   * Supplément « longue durée » (DA) facturé au client en plus du prix de la
-   * location, à partir de 10 jours. 0 = pas de supplément. Cf.
-   * `utils/longDurationFee`.
+   * Lieu de livraison figé à la création (ligne `reservation_services` de
+   * catégorie `delivery_place`, retirée de `additionalServices` au chargement).
    */
-  longDurationFee?: number;
+  deliveryPlace?: import('./utils/deliveryFee').DeliveryPlace;
   /**
    * CONCIERGERIE — commission de l'agence (DA), figée par trigger DB à la
    * clôture de la location (`commission_amount`). Absente sur les locations
@@ -636,10 +634,14 @@ export interface ReservationWizardPricing {
   tvaApplied?: boolean;
   tvaAmount?: number;
   additionalFees?: number;
-  /** Frais de livraison (DA). Le payeur découle de la durée — cf. utils/deliveryFee. */
+  /** Frais de livraison effectifs (DA) : 0 quand la livraison est désactivée. */
   deliveryFee?: number;
-  /** Supplément longue durée (DA) facturé au client — cf. utils/longDurationFee. */
-  longDurationFee?: number;
+  /** Livraison activée (interrupteur de l'étape tarif). */
+  deliveryEnabled?: boolean;
+  /** Montant saisi (DA), conservé même livraison désactivée — défaut 3 000 DA. */
+  deliveryAmount?: number;
+  /** Lieu de livraison : agence de départ ou saisie manuelle (cf. utils/deliveryFee). */
+  deliveryPlace?: import('./utils/deliveryFee').DeliveryPlace;
   /**
    * Frais de livraison d'AGENCE (aller = agence de départ, retour = agence de
    * retour), en DA. Enregistrés comme lignes `reservation_services` (catégorie

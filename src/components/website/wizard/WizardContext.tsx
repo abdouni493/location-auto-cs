@@ -6,7 +6,7 @@ import { Currency, carEurRate, dzdToEur, formatMoney } from '../../../utils/curr
 import { computeRentalBasePrice, RentalPriceBreakdown, RentalUnitPrices } from '../../../utils/rentalPricing';
 import { fromYmd } from './wizardUi';
 import { AgencyDeliverySelection, defaultDeliveryForAgencies, deliverySelectionTotal, deliverySelectionToServices } from '../../../utils/agencyDelivery';
-import { getDeliveryFeePayer } from '../../../utils/deliveryFee';
+import { getFeePayer, deliveryPlaceToService, DeliveryPlace } from '../../../utils/deliveryFee';
 
 // ═══ Modèle d'état du wizard de réservation (source unique de vérité) ═══
 // Tout l'état vit ici : naviguer entre les étapes ne perd jamais les saisies.
@@ -157,9 +157,9 @@ interface WizardContextValue {
   /** Frais de livraison des agences choisies (aller = départ, retour = retour). */
   delivery: AgencyDeliverySelection;
   deliveryTotal: number;
-  /** Frais de livraison réellement facturés au client (0 à partir de 10 jours). */
+  /** Frais de livraison réellement facturés au client (0 quand le propriétaire paie). */
   clientDeliveryTotal: number;
-  /** `true` quand les frais sont pris en charge par le propriétaire (>= 10 jours). */
+  /** `true` quand le propriétaire paie : getFeePayer(lieu, jours) === 'owner'. */
   ownerPaysDelivery: boolean;
   total: number;
 
@@ -509,11 +509,14 @@ export const ReservationWizardProvider: React.FC<ProviderProps> = ({
     [agencies, departureAgency, differentReturnAgency, returnAgency],
   );
   const deliveryTotal = deliverySelectionTotal(delivery);
-  // RÈGLE AGENCE : les frais de livraison / restitution sont facturés au
-  // client pour une location de MOINS de 10 jours ; à partir de 10 jours ils
-  // sont pris en charge par le propriétaire du véhicule et ne sont donc pas
-  // ajoutés au total du client. Ils restent intégralement acquis à l'agence.
-  const ownerPaysDelivery = getDeliveryFeePayer(days) === 'owner';
+  // Payeur de la livraison : règle unique getFeePayer(lieu, jours). Le lieu est
+  // l'agence de départ ; seul l'aéroport d'Alger ≥ 10 jours est à la charge du
+  // propriétaire (non ajouté au total du client, conservé par l'agence).
+  const deliveryPlace: DeliveryPlace = useMemo(() => {
+    const dep: any = agencies.find((a: any) => a.id === departureAgency);
+    return { label: [dep?.name, dep?.address].filter(Boolean).join(' — '), source: 'agency' };
+  }, [agencies, departureAgency]);
+  const ownerPaysDelivery = getFeePayer(deliveryPlace, days) === 'owner';
   const clientDeliveryTotal = ownerPaysDelivery ? 0 : deliveryTotal;
   const total = Math.max(0, subtotal - promoDiscount) + clientDeliveryTotal;
 
@@ -622,6 +625,9 @@ export const ReservationWizardProvider: React.FC<ProviderProps> = ({
         })),
         // Frais de livraison d'agence : mêmes lignes que celles du planificateur.
         ...deliverySelectionToServices(delivery),
+        // Lieu de livraison figé (ligne à 0 DA) : le payeur ne changera pas si
+        // l'agence est renommée plus tard.
+        ...(deliveryTotal > 0 ? [deliveryPlaceToService(deliveryPlace)].filter(Boolean) as any[] : []),
       ];
 
       await DatabaseService.createWebsiteReservation({

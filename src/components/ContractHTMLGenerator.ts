@@ -1,6 +1,6 @@
 import { ReservationDetails } from '../types';
 import { getReservationDeliveryLines, deliveryLegLabel } from '../utils/agencyDelivery';
-import { getDeliveryFeePayer } from '../utils/deliveryFee';
+import { clientBillingSplit } from '../utils/consignmentMath';
 
 /**
  * Force a phone number to render strictly left-to-right, even inside an RTL (Arabic)
@@ -76,21 +76,42 @@ export const generateContractHTML = (
       ? "Avant la réception du véhicule, le locataire a inspecté la voiture de l'intérieur et de l'extérieur. Tout objet en sa possession pendant la période de location contraire à la loi l'expose aux sanctions prévues par la réglementation."
       : 'قبل استلام السيارة قام المستأجر بفحص السيارة من الداخل والخارج، وأي شيء يكون بحوزته في مدة استئجارها يكون مخالفة للقانون والعقوبات',
     deliveryFee: isFrench ? 'Frais de livraison' : 'رسوم التوصيل',
-    deliveryByOwner: isFrench ? 'À la charge de l\'agence' : 'على عاتق الوكالة',
+    deliveryByOwner: isFrench ? 'Offerte au client' : 'مجانية للعميل',
     deliveryByClient: isFrench ? 'À la charge du client' : 'على عاتق العميل',
+    rentalExclDelivery: isFrench ? 'Location (hors livraison)' : 'الكراء (دون التوصيل)',
+    offered: isFrench ? 'Offerte' : 'مجانية',
+    totalToPay: isFrench ? 'Total à payer' : 'المجموع المستحق',
   };
 
-  // Frais de livraison : montant + payeur (déduit du seuil de durée par la DB).
+  // Frais de livraison : montant + payeur, déduit du LIEU et de la durée
+  // (getFeePayer, via clientBillingSplit) — jamais de la colonne héritée.
   const deliveryFeeDzd = Number(reservation?.deliveryFee) || 0;
-  // RÈGLE AGENCE : à partir de 10 jours de location, les frais de livraison
-  // et de restitution ne sont pas facturés au client (ils sont pris en charge
-  // par le propriétaire du véhicule). En dessous, ils lui sont facturés.
-  const deliveryPaidByOwner = reservation?.deliveryFeePayer === 'owner'
-    || getDeliveryFeePayer(Number(reservation?.totalDays) || 0) === 'owner';
+  const billing = reservation ? clientBillingSplit(reservation) : null;
+  const deliveryPaidByOwner = billing?.payer === 'owner';
+  const money = (n: number) => `${ltr(Math.round(n).toLocaleString('fr-FR'))} DA`;
+  const placeTxt = billing?.place.label ? ` · ${billing.place.label}` : '';
   const deliveryFeeText = showDeliveryFees && deliveryFeeDzd > 0
-    ? `${ltr(Math.round(deliveryFeeDzd).toLocaleString('fr-FR'))} DA — ${
+    ? `${money(deliveryFeeDzd)} — ${
         deliveryPaidByOwner ? labels.deliveryByOwner : labels.deliveryByClient
-      }`
+      }${placeTxt}`
+    : '';
+  // Location hors livraison / livraison (ou « Offerte ») / total à payer.
+  const priceSplitCells = showDeliveryFees && billing && (billing.delivery > 0 || billing.offered > 0)
+    ? `
+            <div class="meta-cell">
+              <span class="meta-label">${labels.rentalExclDelivery}</span>
+              <span class="meta-value">${money(billing.rental)}</span>
+            </div>
+            <div class="meta-cell">
+              <span class="meta-label">🚚 ${labels.deliveryFee}</span>
+              <span class="meta-value">${billing.offered > 0
+                ? `${labels.offered} <s>${money(billing.offered)}</s>`
+                : money(billing.delivery)}</span>
+            </div>
+            <div class="meta-cell">
+              <span class="meta-label">${labels.totalToPay}</span>
+              <span class="meta-value"><strong>${money(billing.total)}</strong></span>
+            </div>`
     : '';
   // Frais de livraison d'agence (aller / retour), enregistrés comme services.
   const agencyDeliveryLines = showDeliveryFees
@@ -464,6 +485,10 @@ export const generateContractHTML = (
           ${agencyDeliveryCells ? `
           <div class="period-row" style="grid-template-columns: repeat(${agencyDeliveryLines.length}, 1fr); border-top: 1px solid var(--border);">
             ${agencyDeliveryCells}
+          </div>` : ''}
+          ${priceSplitCells ? `
+          <div class="period-row" style="grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border);">
+            ${priceSplitCells}
           </div>` : ''}
         </div>
 

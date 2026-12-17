@@ -2,6 +2,8 @@ import { supabase } from '../supabase';
 import { ReservationDetails, VehicleInspection, Payment, ProtectionAssurance } from '../types';
 import { eurOrUndefined } from '../utils/currency';
 import { inspectionCategory } from '../utils/inspectionCategory';
+import { splitPlaceFromServices, extractDeliveryPlace, getFeePayer, reservationDeliveryPlace } from '../utils/deliveryFee';
+import { reservationDeliveryTotal } from '../utils/agencyDelivery';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -189,7 +191,7 @@ export class ReservationsService {
     try {
       const { data: res, error } = await supabase
         .from('reservations')
-        .select('car_id, total_price, total_days, commission_amount')
+        .select('car_id, total_price, total_days, commission_amount, delivery_fee, departure_agency:agencies!reservations_departure_agency_fkey(name), reservation_services(*)')
         .eq('id', reservationId)
         .single();
       if (error || !res || res.commission_amount != null || !res.car_id) return {};
@@ -212,10 +214,22 @@ export class ReservationsService {
       const value = Number(owner.commission_value) || 0;
       const round2 = (n: number) => Math.round(n * 100) / 100;
       if (owner.commission_type === 'percentage') {
+        // Base hors livraison payée par le client : ces frais reviennent à
+        // 100 % à l'agence (même règle que utils/consignmentMath).
+        const r: any = res;
+        const services = r.reservation_services || [];
+        const place = reservationDeliveryPlace({
+          deliveryPlace: extractDeliveryPlace(services),
+          departureAgencyName: Array.isArray(r.departure_agency) ? r.departure_agency[0]?.name : r.departure_agency?.name,
+        });
+        const clientDelivery = getFeePayer(place, Number(r.total_days) || 0) === 'client'
+          ? (Number(r.delivery_fee) || 0) + reservationDeliveryTotal(services)
+          : 0;
+        const base = Math.max(0, (Number(r.total_price) || 0) - clientDelivery);
         return {
           commission_type: null,
           commission_value: value,
-          commission_amount: round2((Number(res.total_price) || 0) * value / 100),
+          commission_amount: round2(base * value / 100),
         };
       }
       if (owner.commission_type === 'per_day') {
@@ -268,15 +282,11 @@ export class ReservationsService {
     protectionAssuranceName?: string | null;
     protectionAssurancePrice?: number | null;
     /**
-     * Frais de livraison (DA). Le payeur (`delivery_fee_payer`) n'est PAS envoyé :
-     * un trigger DB le déduit de `total_days` (>= 10 jours → propriétaire).
+     * Frais de livraison (DA). Le payeur n'est PAS stocké : il se calcule avec
+     * `getFeePayer(lieu, jours)` (utils/deliveryFee) à partir du lieu figé dans
+     * les services. La colonne `delivery_fee_payer` d'un ancien trigger est ignorée.
      */
     deliveryFee?: number;
-    /**
-     * Supplément « longue durée » (DA) facturé au client à partir de 10 jours.
-     * Déjà inclus dans `totalPrice` — la colonne sert au détail et aux rapports.
-     */
-    longDurationFee?: number;
     createdBy?: string;
     createdByName?: string;
   }): Promise<{ id: string }> {
@@ -317,7 +327,6 @@ export class ReservationsService {
         protection_assurance_name: data.protectionAssuranceName || null,
         protection_assurance_price: data.protectionAssurancePrice || 0,
         delivery_fee: data.deliveryFee || 0,
-        long_duration_fee: data.longDurationFee || 0,
         created_by: data.createdBy || null,
         created_by_name: data.createdByName || null,
         // Réservation créée manuellement depuis le planificateur (agence),
@@ -505,7 +514,7 @@ export class ReservationsService {
       additionalFees: res.additional_fees || 0,
       deliveryFee: Number(res.delivery_fee || 0),
       deliveryFeePayer: res.delivery_fee_payer || undefined,
-      longDurationFee: Number(res.long_duration_fee || 0),
+      deliveryPlace: extractDeliveryPlace(res.reservation_services),
       commissionAmount: res.commission_amount != null ? Number(res.commission_amount) : undefined,
       status: res.status,
       notes: res.notes,
@@ -592,7 +601,8 @@ export class ReservationsService {
           ...inspectionPhotoSlots(latest),
         };
       })(),
-      additionalServices: res.reservation_services || [],
+      // La ligne « lieu de livraison » (0 DA) n'est pas un service : cf. deliveryPlace.
+      additionalServices: splitPlaceFromServices<any>(res.reservation_services).services,
       payments: res.payments || [],
       excessMileage: res.excess_mileage,
       missingFuel: res.missing_fuel,
@@ -727,14 +737,14 @@ export class ReservationsService {
         scannedDocuments: data.client?.scanned_documents || data.client?.scannedDocuments,
         photo: data.client?.profile_photo || data.client?.profilePhoto,
       },
-      additionalServices: data.reservation_services || [],
+      additionalServices: splitPlaceFromServices<any>(data.reservation_services).services,
       payments: data.payments || [],
       excessMileage: data.excess_mileage,
       missingFuel: data.missing_fuel,
       additionalFees: data.additional_fees || 0,
       deliveryFee: Number(data.delivery_fee || 0),
       deliveryFeePayer: data.delivery_fee_payer || undefined,
-      longDurationFee: Number(data.long_duration_fee || 0),
+      deliveryPlace: extractDeliveryPlace(data.reservation_services),
       commissionAmount: data.commission_amount != null ? Number(data.commission_amount) : undefined,
       tvaApplied: data.tva_applied || false,
       deposit: data.deposit,
@@ -852,10 +862,8 @@ export class ReservationsService {
      */
     tvaApplied: boolean;
     additionalFees: number;
-    /** Le payeur est recalculé par le trigger DB à chaque changement de durée. */
+    /** Le payeur se déduit du lieu figé et de la durée (utils/deliveryFee). */
     deliveryFee: number;
-    /** Supplément longue durée (DA), déjà compris dans `totalPrice`. */
-    longDurationFee: number;
     totalPrice: number;
     deposit: number;
     activatedAt?: string;
@@ -901,7 +909,6 @@ export class ReservationsService {
     if (updates.tvaApplied !== undefined) updateData.tva_applied = updates.tvaApplied;
     if (updates.additionalFees !== undefined) updateData.additional_fees = updates.additionalFees;
     if (updates.deliveryFee !== undefined) updateData.delivery_fee = updates.deliveryFee;
-    if (updates.longDurationFee !== undefined) updateData.long_duration_fee = updates.longDurationFee;
     if (updates.totalPrice !== undefined) updateData.total_price = updates.totalPrice;
     if (updates.deposit !== undefined) updateData.deposit = updates.deposit;
     if (updates.activatedAt !== undefined) updateData.activated_at = updates.activatedAt;

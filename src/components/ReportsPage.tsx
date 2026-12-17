@@ -1243,7 +1243,7 @@ const ReportsPage: React.FC<{ lang: Language }> = ({ lang }) => {
 
                     <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-[11px] font-medium leading-relaxed text-slate-500 ring-1 ring-slate-200">
                       {T(
-                        'La commission est figée à la clôture de chaque location, au barème du propriétaire en vigueur ce jour-là. La livraison est à la charge du propriétaire à partir de 10 jours de location. Reversement = CA terminé − commission − livraison.',
+                        'La commission est figée à la clôture de chaque location, au barème du propriétaire en vigueur ce jour-là. La livraison est à la charge du propriétaire uniquement à l’aéroport d’Alger pour 10 jours ou plus ; sinon elle est payée par le client. Reversement = CA terminé − commission − livraison.',
                         'تُثبَّت العمولة عند إنهاء كل إيجار وفق اتفاق المالك الساري حينها. التوصيل على حساب المالك ابتداءً من 10 أيام. مستحقات المالك = رقم الأعمال المنتهي − العمولة − التوصيل.',
                         lang,
                       )}

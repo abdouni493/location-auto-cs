@@ -28,6 +28,7 @@ import { supabase } from '../supabase';
 import { generateConditionsPrintHTML } from '../constants/ConditionsTemplates';
 import { generateContractHTML as buildContractHTML } from './ContractHTMLGenerator';
 import { getReservationDeliveryLines, deliveryLegLabel, isAgencyDeliveryService } from '../utils/agencyDelivery';
+import { clientBillingSplit } from '../utils/consignmentMath';
 import { printHTMLDocument } from '../utils/printDocument';
 import {
   Modal, Button, ActionIcon, ActionBar, ConfirmDialog, Section, Field, Input, Checkbox, Reveal,
@@ -2196,6 +2197,10 @@ export const PersonalizationModal: React.FC<{
     const returnDate = reservation?.step1?.returnDate || '';
     const days = reservation?.totalDays || 0;
     const pricePerDay = (reservation?.car as any)?.priceDay || (reservation?.car as any)?.price_per_day || 0;
+    // Location / livraison / total, payeur via getFeePayer(lieu, jours).
+    const billing = clientBillingSplit(reservation);
+    const money = (n: number) => `${Math.round(n).toLocaleString('fr-FR')} DA`;
+    const placeTxt = billing.place.label ? ` — ${billing.place.label}` : '';
 
     const html = `
     <!DOCTYPE html>
@@ -2370,14 +2375,25 @@ export const PersonalizationModal: React.FC<{
               <td>${returnDate}</td>
               <td>${days}</td>
               <td>${pricePerDay.toLocaleString('fr-FR')} DA</td>
-              <td>${subtotal.toLocaleString('fr-FR')} DA</td>
+              <td>${money(billing.rental)}</td>
             </tr>
+            ${billing.delivery > 0 || billing.offered > 0 ? `
+            <tr>
+              <td>LIV</td>
+              <td class="left" colspan="5">Frais de livraison${placeTxt}</td>
+              <td>${billing.offered > 0 ? '—' : money(billing.delivery)}</td>
+              <td>${billing.offered > 0
+                ? `<span style="font-weight:700;color:#047857">Offerte au client — ${money(billing.offered)} non factur\u00e9s</span>`
+                : money(billing.delivery)}</td>
+            </tr>` : ''}
           </tbody>
         </table>
 
         <!-- TOTALS -->
         <div class="totals-wrapper">
           <table class="totals-table">
+            <tr><td>Location :</td><td>${money(billing.rental)}</td></tr>
+            <tr><td>Frais de livraison :</td><td>${billing.offered > 0 ? `Offerte (${money(billing.offered)})` : money(billing.delivery)}</td></tr>
             <tr><td>TOTAL HT :</td><td>${subtotal.toLocaleString('fr-FR')} DA</td></tr>
             <tr><td>TVA (19%) :</td><td>${tvaAmount.toLocaleString('fr-FR')} DA</td></tr>
             <tr><td>TIMBRE :</td><td>${timbre.toLocaleString('fr-FR')} DA</td></tr>

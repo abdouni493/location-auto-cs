@@ -145,10 +145,6 @@ export const CarOwnerFields: React.FC<CarOwnerFieldsProps> = ({ value, onChange,
   const isPercentage = value.commissionType === 'percentage';
   const isPerDay = value.commissionType === 'per_day';
 
-  // Frais de livraison automatiques — valeurs par défaut si le véhicule n'en a pas.
-  const deliveryEnabled = value.deliveryFeeEnabled ?? true;
-  const thresholdDays = value.deliveryThresholdDays ?? DELIVERY_OWNER_THRESHOLD_DAYS;
-  const deliveryAmount = value.deliveryFeeAmount ?? DELIVERY_DEFAULT_FEE_DZD;
 
   const commissionOptions: { key: CommissionType; title: string; hint?: string; icon: typeof Percent }[] = [
     { key: 'per_day', icon: CalendarDays, title: T('Par jour loué', 'لكل يوم كراء'), hint: T('DA / jour · recommandé', 'دج / يوم · موصى به') },
@@ -290,53 +286,15 @@ export const CarOwnerFields: React.FC<CarOwnerFieldsProps> = ({ value, onChange,
           )}
         </div>
 
-        {/* Frais de livraison automatiques */}
-        <div className="ds-well p-4 space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <Truck size={16} className="text-saas-primary-via mt-0.5 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-[13px] font-bold text-saas-text-main">
-                  {T('Frais de livraison automatiques', 'رسوم التوصيل التلقائية')}
-                </p>
-                <p className="text-[11px] text-saas-text-muted leading-snug">
-                  {T(
-                    "Ajoutés à la réservation quand la durée atteint le seuil (modifiables à la dernière étape).",
-                    'تُضاف إلى الحجز عندما تبلغ المدة الحد (قابلة للتعديل في الخطوة الأخيرة).',
-                  )}
-                </p>
-              </div>
-            </div>
-            <Switch
-              checked={deliveryEnabled}
-              onChange={v => set('deliveryFeeEnabled', v)}
-              label={undefined}
-            />
-          </div>
-          <Reveal open={deliveryEnabled}>
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <Field label={T('À partir de (jours)', 'ابتداءً من (أيام)')}>
-                <Input
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={thresholdDays}
-                  onChange={e => set('deliveryThresholdDays', Math.max(1, Math.round(Number(e.target.value) || 1)))}
-                  dir="ltr"
-                />
-              </Field>
-              <Field label={T('Montant (DA)', 'المبلغ (دج)')}>
-                <Input
-                  type="number"
-                  min={0}
-                  step={50}
-                  value={deliveryAmount}
-                  onChange={e => set('deliveryFeeAmount', Math.max(0, Number(e.target.value) || 0))}
-                  dir="ltr"
-                />
-              </Field>
-            </div>
-          </Reveal>
+        {/* Livraison : règle unique (utils/deliveryFee), plus de réglage par véhicule. */}
+        <div className="ds-well p-4 flex items-start gap-2.5">
+          <Truck size={16} className="text-saas-primary-via mt-0.5 shrink-0" />
+          <p className="text-[12px] text-saas-text-muted leading-snug">
+            {T(
+              `Livraison à l'aéroport d'Alger pour ${DELIVERY_OWNER_THRESHOLD_DAYS} jours ou plus : à la charge du propriétaire (déduite de sa part). Ailleurs, ou pour une durée plus courte : facturée au client. Montant par défaut : ${DELIVERY_DEFAULT_FEE_DZD.toLocaleString('fr-FR')} DA, modifiable à la création de la réservation.`,
+              `التوصيل إلى مطار الجزائر لمدة ${DELIVERY_OWNER_THRESHOLD_DAYS} أيام أو أكثر: على حساب المالك (يُخصم من حصته). في غير ذلك: يُفوتر على العميل. المبلغ الافتراضي: ${DELIVERY_DEFAULT_FEE_DZD.toLocaleString('fr-FR')} دج، قابل للتعديل عند إنشاء الحجز.`,
+            )}
+          </p>
         </div>
 
         {/* Contrat scanné */}

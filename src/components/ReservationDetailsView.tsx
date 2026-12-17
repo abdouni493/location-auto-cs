@@ -14,6 +14,7 @@ import { formatAmount } from '../utils/format';
 import { DEFAULT_EUR_RATE, dzdToEur, formatMoney } from '../utils/currency';
 import { SignaturePad } from './SignaturePad';
 import { getReservationDeliveryLines, deliveryLegLabel, isAgencyDeliveryService } from '../utils/agencyDelivery';
+import { clientBillingSplit } from '../utils/consignmentMath';
 import { inspectionCategory } from '../utils/inspectionCategory';
 import { usePermissions } from '../permissions';
 import {
@@ -836,7 +837,9 @@ const FinancialTab: React.FC<{ lang: Language; reservation: ReservationDetails }
   // Le total enregistré inclut déjà services, livraison facturée au client et
   // assurance de protection : la location de base est ce qui reste une fois ces
   // lignes retirées, pour que la décomposition retombe exactement sur le total.
-  const ownerPaysDelivery = reservation.deliveryFeePayer === 'owner';
+  // Payeur : getFeePayer(lieu figé, durée) — cf. utils/deliveryFee.
+  const billing = clientBillingSplit(reservation);
+  const ownerPaysDelivery = billing.payer === 'owner';
   const protectionCost = protectionName
     ? Math.round((reservation.protectionAssurancePrice || 0) * (reservation.totalDays || 0))
     : 0;
@@ -884,12 +887,13 @@ const FinancialTab: React.FC<{ lang: Language; reservation: ReservationDetails }
           )}
           {(reservation.deliveryFee || 0) > 0 && (
             <Line
-              tone={reservation.deliveryFeePayer === 'owner' ? 'success' : undefined}
-              strike={reservation.deliveryFeePayer === 'owner'}
+              tone={ownerPaysDelivery ? 'success' : undefined}
+              strike={ownerPaysDelivery}
               label={<>{T('Frais de livraison', 'رسوم التوصيل')} <span className="opacity-70">
-                {reservation.deliveryFeePayer === 'owner'
-                  ? T('(à la charge du propriétaire — non facturés)', '(على عاتق المالك — غير مفوترة)')
+                {ownerPaysDelivery
+                  ? T('(offerte au client — payée par le propriétaire)', '(مجانية للعميل — على عاتق المالك)')
                   : T('(à la charge du client)', '(على عاتق العميل)')}
+                {billing.place.label ? ` · ${billing.place.label}` : ''}
               </span></>}
               value={`${formatAmount(reservation.deliveryFee || 0)} DA`}
             />

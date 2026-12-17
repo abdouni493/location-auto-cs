@@ -1,6 +1,6 @@
 import { ReservationDetails, CarOwnerInfo, CommissionType } from '../types';
 import { reservationDeliveryTotal } from './agencyDelivery';
-import { splitDeliveryFees, DeliveryFeeSplit } from './deliveryFee';
+import { splitDeliveryFees, DeliveryFeeSplit, getFeePayer, reservationDeliveryPlace, DeliveryFeePayer, DeliveryPlace } from './deliveryFee';
 
 /** Coerce une valeur brute de la DB vers un `CommissionType` connu. */
 export const normalizeCommissionType = (raw: any): CommissionType =>
@@ -9,41 +9,31 @@ export const normalizeCommissionType = (raw: any): CommissionType =>
 /**
  * CONCIERGERIE — calculs partagés (admin uniquement).
  *
- * Miroir exact des règles côté base :
- *  - trigger `snapshot_reservation_commission` : à la clôture d'une location,
- *    commission = total_price × valeur/100 (percentage) ou montant fixe (amount),
- *    figée dans `reservations.commission_amount` ;
- *  - RÈGLE AGENCE : les frais de livraison / restitution (Alger comme
- *    inter-wilayas) reviennent à 100 % à l'agence. Ils sont donc RETIRÉS de la
- *    base de commission : le propriétaire ne touche aucune part des frais, que
- *    ce soit le client (< 10 jours) ou lui-même (>= 10 jours) qui les règle.
- *  - vue `consignment_earnings` :
- *      gross_revenue      = Σ total_price               (status = completed)
- *      agency_commission  = Σ commission_amount         (status = completed)
- *      owner_delivery_fees= Σ delivery_fee              (completed & payer = owner)
- *      owner_payout       = gross − commission − frais de livraison
+ * Pour chaque location :
+ *   1. Total facturé
+ *   2. − Commission de l'agence (en pourcentage : calculée HORS livraison
+ *        payée par le client)
+ *   3. − Livraison payée par le client (100 % agence)
+ *   4. = Part du propriétaire avant livraison
+ *   5. − Livraison payée par le propriétaire (cas A : aéroport d'Alger, ≥ 10 j)
+ *   6. = Net propriétaire (peut être négatif)
+ *
+ * Le payeur vient TOUJOURS de `getFeePayer(lieu, jours)` (utils/deliveryFee).
  */
 
 /**
- * Frais de livraison / restitution d'une location, et qui les règle.
+ * Frais de livraison d'une location, et qui les règle.
  *
  * Deux sources s'additionnent :
- *  - `reservation.deliveryFee` : option « livraison Alger / aéroport » ;
- *  - les lignes de services de catégorie `livraison` : frais d'agence
- *    aller / retour (inter-wilayas).
- *
- * Le payeur découle de la durée (< 10 j : client ; >= 10 j : propriétaire),
- * mais le montant est TOUJOURS acquis à l'agence.
+ *  - `reservation.deliveryFee` : la livraison de la réservation ;
+ *  - les lignes de services de catégorie `livraison` : frais d'agence aller / retour.
+ * Les deux suivent le payeur du lieu de livraison de la réservation.
  */
-export const reservationDeliveryFees = (
-  reservation: ReservationDetails,
-  thresholdDays?: number,
-): DeliveryFeeSplit =>
+export const reservationDeliveryFees = (reservation: ReservationDetails): DeliveryFeeSplit =>
   splitDeliveryFees(
     Number(reservation.deliveryFee) || 0,
     reservationDeliveryTotal(reservation.additionalServices),
-    Number(reservation.totalDays) || 0,
-    thresholdDays,
+    getFeePayer(reservationDeliveryPlace(reservation), Number(reservation.totalDays) || 0),
   );
 
 /**
@@ -51,14 +41,8 @@ export const reservationDeliveryFees = (
  * par le client. Les frais revenant intégralement à l'agence, les inclure
  * reviendrait à en reverser une part au propriétaire.
  */
-export const commissionBase = (
-  reservation: ReservationDetails,
-  thresholdDays?: number,
-): number =>
-  Math.max(
-    0,
-    (Number(reservation.totalPrice) || 0) - reservationDeliveryFees(reservation, thresholdDays).clientPaid,
-  );
+export const commissionBase = (reservation: ReservationDetails): number =>
+  Math.max(0, (Number(reservation.totalPrice) || 0) - reservationDeliveryFees(reservation).clientPaid);
 
 /** Commission théorique d'une location selon le barème actuel du propriétaire. */
 export const estimateCommission = (
@@ -99,16 +83,73 @@ export const reservationCommission = (
     return estimateCommission(reservation, owner);
   }
   if (reservation.commissionAmount != null && reservation.commissionAmount > 0) {
+    // L'ancien trigger DB figeait « total × taux », livraison client comprise.
+    // Reconnu à ce montant exact, il est recalculé hors livraison.
+    const clientPaid = reservationDeliveryFees(reservation).clientPaid;
+    const total = Number(reservation.totalPrice) || 0;
+    if (
+      owner.commissionType === 'percentage' && clientPaid > 0
+      && Math.abs(Number(reservation.commissionAmount) - (total * owner.commissionValue) / 100) < 1
+    ) {
+      return estimateCommission(reservation, owner);
+    }
     return Number(reservation.commissionAmount);
   }
   return estimateCommission(reservation, owner);
 };
 
-/** Frais de livraison à la charge du propriétaire (locations >= 10 jours). */
+/** Les 6 étapes du calcul propriétaire pour UNE location. */
+export interface OwnerShareBreakdown {
+  /** 1. Total facturé au client. */
+  total: number;
+  /** 2. Commission de l'agence. */
+  commission: number;
+  /** 3. Livraison payée par le client (comprise dans le total, 100 % agence). */
+  clientDelivery: number;
+  /** 4. Part du propriétaire avant livraison = 1 − 2 − 3. */
+  ownerShareBeforeDelivery: number;
+  /** 5. Livraison payée par le propriétaire (non facturée au client). */
+  ownerDelivery: number;
+  /** 6. Net propriétaire = 4 − 5 (peut être négatif). */
+  ownerNet: number;
+  /** Ce que l'agence garde = commission + toute la livraison. */
+  agencyPart: number;
+  /** Base de la commission (total − livraison client). */
+  commissionable: number;
+  payer: DeliveryFeePayer;
+  place: DeliveryPlace;
+  /** Montant de livraison de la location, quel que soit le payeur. */
+  deliveryTotal: number;
+}
+
+export const ownerShareBreakdown = (
+  reservation: ReservationDetails,
+  owner: Pick<CarOwnerInfo, 'commissionType' | 'commissionValue'>,
+): OwnerShareBreakdown => {
+  const total = Number(reservation.totalPrice) || 0;
+  const fees = reservationDeliveryFees(reservation);
+  const commission = reservationCommission(reservation, owner);
+  const ownerShareBeforeDelivery = total - commission - fees.clientPaid;
+  return {
+    total,
+    commission,
+    clientDelivery: fees.clientPaid,
+    ownerShareBeforeDelivery,
+    ownerDelivery: fees.ownerPaid,
+    ownerNet: ownerShareBeforeDelivery - fees.ownerPaid,
+    agencyPart: commission + fees.clientPaid + fees.ownerPaid,
+    commissionable: Math.max(0, total - fees.clientPaid),
+    payer: fees.payer,
+    place: reservationDeliveryPlace(reservation),
+    deliveryTotal: fees.total,
+  };
+};
+
+/** Frais de livraison à la charge du propriétaire (cas A : aéroport d'Alger, ≥ 10 j). */
 export const ownerDeliveryFee = (reservation: ReservationDetails): number =>
   reservationDeliveryFees(reservation).ownerPaid;
 
-/** Frais de livraison facturés au client (locations < 10 jours) — acquis à l'agence. */
+/** Frais de livraison facturés au client (cas B et C) — acquis à l'agence. */
 export const clientDeliveryFee = (reservation: ReservationDetails): number =>
   reservationDeliveryFees(reservation).clientPaid;
 
@@ -198,5 +239,37 @@ export const computeConsignmentSummary = (
     deliveryFeesAll: ownerDeliveryFeesAll + clientDeliveryFeesAll,
     agencyGainTotal: commissionTotal + ownerDeliveryFeesAll + clientDeliveryFeesAll,
     ownerPayoutTotal: grossAll - commissionTotal - ownerDeliveryFeesAll - clientDeliveryFeesAll,
+  };
+};
+
+/**
+ * Ventilation CLIENT d'une réservation (facture, contrat) :
+ *   location hors livraison + livraison facturée = total à payer.
+ * Quand le propriétaire paie (cas A), la livraison est « offerte » au client :
+ * `offered` > 0 et elle n'entre pas dans le total.
+ */
+export interface ClientBillingSplit {
+  /** Location (et options) hors livraison. */
+  rental: number;
+  /** Livraison facturée au client (0 si offerte). */
+  delivery: number;
+  /** Livraison offerte au client (payée par le propriétaire). */
+  offered: number;
+  /** Total à payer par le client (= `totalPrice`). */
+  total: number;
+  payer: DeliveryFeePayer;
+  place: DeliveryPlace;
+}
+
+export const clientBillingSplit = (reservation: ReservationDetails): ClientBillingSplit => {
+  const fees = reservationDeliveryFees(reservation);
+  const total = Number(reservation.totalPrice) || 0;
+  return {
+    rental: Math.max(0, total - fees.clientPaid),
+    delivery: fees.clientPaid,
+    offered: fees.ownerPaid,
+    total,
+    payer: fees.payer,
+    place: reservationDeliveryPlace(reservation),
   };
 };

@@ -7,13 +7,14 @@ import {
 import { Language, ProtectionAssurance, ReservationDetails, ReservationWizardData } from '../types';
 import { DEFAULT_EUR_RATE, formatMoney } from '../utils/currency';
 import { deliverySelectionToServices, isAgencyDeliveryService, selectionFromServices } from '../utils/agencyDelivery';
+import { DELIVERY_DEFAULT_FEE_DZD } from '../utils/deliveryFee';
 import { DatabaseService } from '../services/DatabaseService';
 import { ReservationsService } from '../services/ReservationsService';
 import {
   RESERVATION_STEPS, WizardHeader, WizardStepper, WizardNav, WizardSummary, WizardToast,
   wizardSummaryItems, validateWizardStep, rentalDays,
   Step1DatesLocations, Step2VehicleSelection, Step3DepartureInspection, Step4ClientSelection,
-  Step5Options, Step6FinalPricing,
+  Step5Options, Step6FinalPricing, deliveryPlaceServices,
 } from './CreateReservationForm';
 import { Badge, Button, Notice } from './ui';
 import type { BadgeTone } from './ui';
@@ -140,9 +141,13 @@ const buildFormData = (reservation: ReservationDetails): ReservationWizardData =
       tvaApplied: !!reservation.tvaApplied,
       additionalFees: reservation.additionalFees || 0,
       deliveryFee: Number(reservation.deliveryFee) || 0,
+      deliveryEnabled: (Number(reservation.deliveryFee) || 0) > 0,
+      deliveryAmount: Number(reservation.deliveryFee) || DELIVERY_DEFAULT_FEE_DZD,
+      // Lieu figé à la création (absent sur les anciennes réservations : l'étape
+      // tarif reprend alors l'agence de départ).
+      deliveryPlace: reservation.deliveryPlace,
       agencyDelivery: selectionFromServices(reservation.additionalServices),
       agencyDeliveryKey: `${depAgencyId}|${retAgencyId}`,
-      longDurationFee: 0,
       paymentNotes: reservation.notes || '',
       advancePayment: paidSoFar(reservation),
       remainingPayment: Number(reservation.remainingPayment) || 0,
@@ -345,9 +350,8 @@ export const EditReservationForm: React.FC<EditReservationFormProps> = ({
         remainingPayment: remaining,
         notes: s6.paymentNotes ?? reservation.notes ?? '',
         tvaApplied: !!s6.tvaApplied,
-        // Le payeur de la livraison (`delivery_fee_payer`) est recalculé par le trigger DB.
+        // Payeur : getFeePayer(lieu figé ci-dessous, durée) — rien à stocker.
         deliveryFee: Number(s6.deliveryFee) || 0,
-        longDurationFee: 0,
         deposit: cautionDzd,
         cautionAmountDzd: cautionDzd,
         cautionCurrency: cautionOn ? (s6.cautionCurrency === 'EUR' ? 'EUR' : 'DZD') as 'DZD' | 'EUR' : 'DZD' as const,
@@ -370,6 +374,7 @@ export const EditReservationForm: React.FC<EditReservationFormProps> = ({
       await ReservationsService.updateReservationServices(reservation.id, [
         ...(formData.step5?.additionalServices || []).filter(sv => !isAgencyDeliveryService(sv)),
         ...deliverySelectionToServices(s6.agencyDelivery),
+        ...deliveryPlaceServices(s6),
       ]);
 
       // Inspection de départ — seulement si l'étape 3 l'a touchée.

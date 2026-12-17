@@ -1163,7 +1163,7 @@ export class DatabaseService {
       const totalDays = reservation.total_days || 0;
 
       // Services supplémentaires attachés à la réservation
-      const additionalServices = (reservation.reservation_services || []).map((s: any) => ({
+      const additionalServices = (reservation.reservation_services || []).filter((s: any) => s?.category !== 'delivery_place').map((s: any) => ({
         id: s.id,
         category: s.category,
         name: s.service_name,

@@ -2,6 +2,7 @@ import { Car, Language, ReservationDetails, VehicleExpense } from '../../types';
 import { VehicleGains, calcPaid, commissionBreakdown, computeConsignmentSplit } from '../../utils/gainsMath';
 import { expenseTypeLabel, expenseDetailFields, summarizeExpensesByType } from '../../utils/expenseDetails';
 import { reservationDeliveryFees } from '../../utils/consignmentMath';
+import { DELIVERY_OWNER_THRESHOLD_DAYS, placeKindLabel, resolvePlaceKind } from '../../utils/deliveryFee';
 import { agencyLabel, DEFAULT_AGENCY_NAME } from '../../utils/branding';
 
 /**
@@ -36,10 +37,6 @@ export interface VehicleBenefitReportInput {
   endDate: string;
   agency: any;
   lang: Language;
-  /** Total des frais « longue durée » refacturés au propriétaire (conciergerie). */
-  ownerLongDurationTotal?: number;
-  /** Détail des locations concernées par le supplément longue durée. */
-  ownerLongDurationItems?: { name: string; totalDays: number; amount: number }[];
 }
 
 const STATUS_LABEL: Record<string, { fr: string; ar: string }> = {
@@ -53,7 +50,6 @@ const STATUS_LABEL: Record<string, { fr: string; ar: string }> = {
 
 export const generateVehicleBenefitReportHTML = ({
   car, gains, reservations, expenses, startDate, endDate, agency, lang,
-  ownerLongDurationTotal = 0, ownerLongDurationItems = [],
 }: VehicleBenefitReportInput): string => {
   const isFrench = lang === 'fr';
   const dir = isFrench ? 'ltr' : 'rtl';
@@ -90,12 +86,10 @@ export const generateVehicleBenefitReportHTML = ({
   const c = gains.consignment;
   const isConsignment = gains.isConsignment && !!owner && !!c;
 
-  // Frais « longue durée » refacturés au propriétaire : n'existent que pour une
-  // conciergerie ; ils s'ajoutent à la part de l'agence et se déduisent de celle
-  // du propriétaire. Les dépenses du véhicule sont à la charge du propriétaire :
+  // Livraison payée par le propriétaire (cas A) : ajoutée à la part de l'agence,
+  // déduite de celle du propriétaire. Les dépenses du véhicule sont à la charge du propriétaire :
   // la part de l'agence est calculée indépendamment, sans les toucher.
-  const longFee = isConsignment ? Math.max(0, Number(ownerLongDurationTotal) || 0) : 0;
-  const split = isConsignment ? computeConsignmentSplit(gains, longFee) : null;
+  const split = isConsignment ? computeConsignmentSplit(gains) : null;
   const netFinal = split ? split.agencyPart : gains.netBenefit;
 
   const scaleLabel = owner
@@ -118,7 +112,11 @@ export const generateVehicleBenefitReportHTML = ({
     return `
       <tr class="${cancelled ? 'row-muted' : ''}">
         <td class="num">${i + 1}</td>
-        <td>${esc(`${r.client?.firstName || ''} ${r.client?.lastName || ''}`.trim() || '—')}</td>
+        <td>${esc(`${r.client?.firstName || ''} ${r.client?.lastName || ''}`.trim() || '—')}${cb && cb.deliveryTotal > 0
+          ? `<br><span class="pill">${cb.payer === 'owner'
+            ? esc(T('Livraison : propriétaire', 'التوصيل: المالك', lang))
+            : esc(T('Livraison : client', 'التوصيل: العميل', lang))}</span>`
+          : ''}</td>
         <td>${ltr(fmtDT(r.step1?.departureDate, r.step1?.departureTime))}</td>
         <td>${ltr(fmtDT(r.step1?.returnDate, r.step1?.returnTime))}</td>
         <td class="num">${r.totalDays || 0}</td>
@@ -126,7 +124,7 @@ export const generateVehicleBenefitReportHTML = ({
         <td class="num strong">${fmt(total)}</td>
         <td class="num ok">${fmt(paid)}</td>
         ${isConsignment ? `<td class="num accent">${cb ? fmt(cb.commission) : '—'}</td>` : ''}
-        ${isConsignment ? `<td class="num muted">${cb ? fmt(cb.ownerPart) : '—'}</td>` : ''}
+        ${isConsignment ? `<td class="num muted">${cb ? fmt(cb.ownerNet) : '—'}</td>` : ''}
       </tr>`;
   }).join('');
 
@@ -215,15 +213,14 @@ export const generateVehicleBenefitReportHTML = ({
     const resDelivery = reservationDeliveryFees(r);
     if (resDelivery.total > 0) {
       priceLines.push([
-        `${T('Frais de livraison / restitution', 'رسوم التوصيل/الإرجاع', lang)} (${
+        `${T('Frais de livraison', 'رسوم التوصيل', lang)} — ${r.deliveryPlace?.label || s1.departureAgencyName || '—'} (${
           resDelivery.payer === 'owner'
-            ? T('à charge du propriétaire', 'على حساب المالك', lang)
+            ? T('payés par le propriétaire, offerts au client', 'على حساب المالك، مجانية للعميل', lang)
             : T('payés par le client', 'يدفعها العميل', lang)
         } · ${T(`100 % ${agencyLabel('fr')}`, `100٪ ${agencyLabel('ar')}`, lang)})`,
-        money(resDelivery.total),
+        resDelivery.payer === 'owner' ? `<s>${money(resDelivery.total)}</s>` : money(resDelivery.total),
       ]);
     }
-    if (Number(r.longDurationFee) > 0) priceLines.push([T('Supplément longue durée', 'رسوم المدة الطويلة', lang), money(Number(r.longDurationFee))]);
     if (Number(r.additionalFees) > 0) priceLines.push([T('Frais supplémentaires', 'رسوم إضافية', lang), money(Number(r.additionalFees))]);
     if (discount > 0) {
       priceLines.push([
@@ -287,8 +284,11 @@ export const generateVehicleBenefitReportHTML = ({
             <div><span>${T('Total', 'الإجمالي', lang)}</span><strong>${money(total)}</strong></div>
             <div class="ok"><span>${T('Encaissé', 'المحصّل', lang)}</span><strong>${money(paid)}</strong></div>
             <div class="${remaining > 0 ? 'bad' : ''}"><span>${T('Reste à payer', 'المتبقي', lang)}</span><strong>${money(remaining)}</strong></div>
-            ${cb ? `<div class="acc"><span>${T('Commission agence', 'عمولة الوكالة', lang)}</span><strong>${money(cb.commission)}</strong></div>
-            <div><span>${T('Part propriétaire', 'حصة المالك', lang)}</span><strong>${money(cb.ownerPart)}</strong></div>` : ''}
+            ${cb ? `<div class="acc"><span>− ${T('Commission agence', 'عمولة الوكالة', lang)}</span><strong>${money(cb.commission)}</strong></div>
+            <div><span>− ${T('Livraison payée par le client', 'التوصيل على العميل', lang)}</span><strong>${money(cb.clientDelivery)}</strong></div>
+            <div><span>= ${T('Part propriétaire avant livraison', 'حصة المالك قبل التوصيل', lang)}</span><strong>${money(cb.ownerShareBeforeDelivery)}</strong></div>
+            <div><span>− ${T('Livraison payée par le propriétaire', 'التوصيل على المالك', lang)}</span><strong>${money(cb.ownerDelivery)}</strong></div>
+            <div class="${cb.ownerNet < 0 ? 'bad' : ''}"><span>= ${T('Net propriétaire', 'صافي المالك', lang)}</span><strong>${money(cb.ownerNet)}</strong></div>` : ''}
           </div>
         </div>
         <div class="cgroup">
@@ -337,12 +337,26 @@ export const generateVehicleBenefitReportHTML = ({
       <td class="num bad">−${fmt(t.total)}</td>
     </tr>`).join('');
 
-  const longRows = ownerLongDurationItems.map((it, i) => `
+  // ── Locations dont la livraison est payée par le propriétaire (cas A) ────
+  const ownerPaid = owner
+    ? reservations
+      .filter(r => r.status !== 'cancelled')
+      .map(r => ({ r, cb: commissionBreakdown(r, owner) }))
+      .filter(x => x.cb.ownerDelivery > 0)
+    : [];
+  const opSum = (pick: (cb: ReturnType<typeof commissionBreakdown>) => number) =>
+    ownerPaid.reduce((acc, x) => acc + pick(x.cb), 0);
+  const ownerPaidRows = ownerPaid.map(({ r, cb }, i) => `
     <tr>
       <td class="num">${i + 1}</td>
-      <td>${esc(it.name)}</td>
-      <td class="num">${it.totalDays}</td>
-      <td class="num accent">+${fmt(it.amount)}</td>
+      <td>${esc(`${r.client?.firstName || ''} ${r.client?.lastName || ''}`.trim() || '—')}</td>
+      <td>${ltr(`${fmtD(r.step1?.departureDate || '')} → ${fmtD(r.step1?.returnDate || '')}`)} (${r.totalDays || 0} ${T('j', 'ي', lang)})</td>
+      <td>${esc(cb.place.label || '—')}<br><span class="muted">${esc(placeKindLabel(resolvePlaceKind(cb.place), lang))}</span></td>
+      <td class="num">${fmt(cb.total)}</td>
+      <td class="num accent">−${fmt(cb.commission)}</td>
+      <td class="num">${fmt(cb.ownerShareBeforeDelivery)}</td>
+      <td class="num bad">−${fmt(cb.ownerDelivery)}</td>
+      <td class="num strong ${cb.ownerNet < 0 ? 'bad' : ''}">${fmt(cb.ownerNet)}</td>
     </tr>`).join('');
 
   // ── Calcul final, ligne à ligne ─────────────────────────────────────────
@@ -370,14 +384,9 @@ export const generateVehicleBenefitReportHTML = ({
         } as CalcLine] : []),
         ...(split.ownerDelivery > 0 ? [{
           sign: '+', tone: 'accent',
-          label: T('Livraison à charge du propriétaire', 'التوصيل على حساب المالك', lang),
+          label: T('Livraison payée par le propriétaire', 'التوصيل على حساب المالك', lang),
+          sub: `${ownerPaid.length} ${T(`location(s) · aéroport d’Alger ≥ ${DELIVERY_OWNER_THRESHOLD_DAYS} j`, `إيجار · مطار الجزائر ≥ ${DELIVERY_OWNER_THRESHOLD_DAYS} أيام`, lang)}`,
           amount: split.ownerDelivery,
-        } as CalcLine] : []),
-        ...(split.longFee > 0 ? [{
-          sign: '+', tone: 'accent',
-          label: T('Frais longue durée (propriétaire)', 'رسوم المدة الطويلة (المالك)', lang),
-          sub: `${ownerLongDurationItems.length} ${T('location(s) ≥ 10 j', 'إيجار ≥ 10 أيام', lang)}`,
-          amount: split.longFee,
         } as CalcLine] : []),
         {
           sign: '=', tone: 'total',
@@ -387,15 +396,20 @@ export const generateVehicleBenefitReportHTML = ({
         },
         {
           sign: '', tone: 'muted',
-          label: T('Part du propriétaire (brute)', 'حصة المالك (الإجمالية)', lang),
-          sub: T('CA − commission', 'رقم الأعمال − العمولة', lang),
+          label: T('Part du propriétaire avant livraison', 'حصة المالك قبل التوصيل', lang),
+          sub: T('CA − commission − livraison payée par le client', 'رقم الأعمال − العمولة − توصيل العميل', lang),
           amount: split.ownerGross,
         },
-        ...(split.longFee > 0 ? [{
+        {
           sign: '−', tone: 'bad',
-          label: T('Frais longue durée', 'رسوم المدة الطويلة', lang),
-          amount: split.longFee,
-        } as CalcLine] : []),
+          label: T('Livraison payée par le propriétaire', 'التوصيل على حساب المالك', lang),
+          amount: split.ownerDelivery,
+        },
+        {
+          sign: '=', tone: 'muted',
+          label: T('Net propriétaire des locations', 'صافي المالك من الإيجارات', lang),
+          amount: split.ownerAfterDelivery,
+        },
         {
           sign: '−', tone: 'bad',
           label: T('Dépenses du véhicule (à la charge du propriétaire)', 'مصاريف المركبة (على حساب المالك)', lang),
@@ -479,12 +493,8 @@ export const generateVehicleBenefitReportHTML = ({
             lang)
   );
 
-  // La livraison à charge du propriétaire est désormais fusionnée dans le forfait
-  // longue durée (plus de ligne « livraison » séparée pour éviter le double comptage).
-  // Les frais de livraison / restitution reviennent à 100 % à l'agence : ceux
-  // payés par le client (< 10 j) comme ceux pris en charge par le propriétaire
-  // (>= 10 j, fusionnés dans le forfait longue durée pour éviter un double
-  // comptage). Ils n'entrent jamais dans la base de commission.
+  // Les frais de livraison reviennent à 100 % à l'agence et n'entrent jamais
+  // dans la base de commission (payeur : getFeePayer(lieu, jours)).
   const deliveryNote = split && split.clientDelivery > 0
     ? `<div class="note">${T(
         `Frais de livraison et de restitution : ${fmt(split.clientDelivery)} DA facturés aux clients sur la période, conservés intégralement par ${agencyLabel('fr')} (hors base de commission).`,
@@ -684,9 +694,7 @@ export const generateVehicleBenefitReportHTML = ({
       ${owner!.internalRef ? `<div class="field"><span class="k">${T('Référence', 'المرجع', lang)}</span><span class="v">${ltr(owner!.internalRef)}</span></div>` : ''}
       ${owner!.consignmentDate ? `<div class="field"><span class="k">${T('Date de dépôt', 'تاريخ الإيداع', lang)}</span><span class="v">${ltr(fmtD(owner!.consignmentDate))}</span></div>` : ''}
       <div class="field"><span class="k">${T('Commission convenue', 'العمولة المتفق عليها', lang)}</span><span class="v">${esc(scaleLabel)}</span></div>
-      ${owner!.deliveryFeeEnabled !== false
-        ? `<div class="field"><span class="k">${T('Livraison propriétaire', 'توصيل المالك', lang)}</span><span class="v">${fmt(owner!.deliveryFeeAmount ?? 0)} DA ≥ ${owner!.deliveryThresholdDays ?? 10} ${T('j', 'ي', lang)}</span></div>`
-        : ''}
+      <div class="field"><span class="k">${T('Livraison propriétaire', 'توصيل المالك', lang)}</span><span class="v">${T(`Aéroport d’Alger ≥ ${DELIVERY_OWNER_THRESHOLD_DAYS} j`, `مطار الجزائر ≥ ${DELIVERY_OWNER_THRESHOLD_DAYS} أيام`, lang)}</span></div>
     </div>
   </div>` : ''}
 
@@ -797,22 +805,31 @@ export const generateVehicleBenefitReportHTML = ({
     </tfoot>
   </table>` : `<p class="note">${T('Aucune dépense sur la période.', 'لا توجد مصاريف في هذه الفترة.', lang)}</p>`}
 
-  ${isConsignment && longRows ? `
-  <h2 class="section">${T('Frais longue durée refacturés au propriétaire', 'رسوم المدة الطويلة على المالك', lang)} (${ownerLongDurationItems.length})</h2>
+  ${isConsignment && ownerPaid.length > 0 ? `
+  <h2 class="section">${T('Livraisons payées par le propriétaire', 'توصيلات على حساب المالك', lang)} (${ownerPaid.length})</h2>
   <table>
     <thead>
       <tr>
         <th class="num">#</th>
         <th>${T('Client', 'العميل', lang)}</th>
-        <th class="num">${T('Jours', 'أيام', lang)}</th>
-        <th class="num">${T('Montant', 'المبلغ', lang)}</th>
+        <th>${T('Dates', 'التواريخ', lang)}</th>
+        <th>${T('Lieu', 'المكان', lang)}</th>
+        <th class="num">${T('Total', 'الإجمالي', lang)}</th>
+        <th class="num">${T('Commission', 'العمولة', lang)}</th>
+        <th class="num">${T('Part propr.', 'حصة المالك', lang)}</th>
+        <th class="num">${T('Livraison', 'التوصيل', lang)}</th>
+        <th class="num">${T('Net', 'الصافي', lang)}</th>
       </tr>
     </thead>
-    <tbody>${longRows}</tbody>
+    <tbody>${ownerPaidRows}</tbody>
     <tfoot>
       <tr>
-        <td colspan="3">${T('TOTAL', 'الإجمالي', lang)}</td>
-        <td class="num">+${fmt(longFee)}</td>
+        <td colspan="4">${T('TOTAL', 'الإجمالي', lang)}</td>
+        <td class="num">${fmt(opSum(cb => cb.total))}</td>
+        <td class="num">−${fmt(opSum(cb => cb.commission))}</td>
+        <td class="num">${fmt(opSum(cb => cb.ownerShareBeforeDelivery))}</td>
+        <td class="num">−${fmt(opSum(cb => cb.ownerDelivery))}</td>
+        <td class="num">${fmt(opSum(cb => cb.ownerNet))}</td>
       </tr>
     </tfoot>
   </table>` : ''}
@@ -826,8 +843,8 @@ export const generateVehicleBenefitReportHTML = ({
   <div class="note">
     <strong>${T('Récapitulatif du règlement', 'ملخص التسوية', lang)} :</strong>
     ${T(
-      `Sur ${fmt(split!.gross)} DA de locations pour ce véhicule, la part de l'agence s'élève à ${fmt(split!.agencyPart)} DA (commission${split!.clientDelivery > 0 ? ' + frais de livraison payés par le client' : ''}${split!.ownerDelivery > 0 ? ' + livraison à charge du propriétaire' : ''}${split!.longFee > 0 ? ' + frais longue durée' : ''}), sans aucune dépense déduite. La part brute du propriétaire est de ${fmt(split!.ownerGross)} DA${split!.longFee > 0 ? `, moins ${fmt(split!.longFee)} DA de frais longue durée` : ''} et ${fmt(split!.expenses)} DA de dépenses du véhicule à sa charge : il reste ${fmt(split!.ownerNet)} DA net à reverser au propriétaire.`,
-      `من أصل ${fmt(split!.gross)} دج من إيجارات هذه المركبة، تبلغ حصة الوكالة ${fmt(split!.agencyPart)} دج دون خصم أي مصاريف. حصة المالك الإجمالية ${fmt(split!.ownerGross)} دج${split!.longFee > 0 ? `، ناقص ${fmt(split!.longFee)} دج رسوم مدة طويلة` : ''} و${fmt(split!.expenses)} دج من مصاريف المركبة على حسابه: يبقى ${fmt(split!.ownerNet)} دج صافيًا مستحقًا للمالك.`,
+      `Sur ${fmt(split!.gross)} DA de locations pour ce véhicule, la part de l'agence s'élève à ${fmt(split!.agencyPart)} DA (commission${split!.clientDelivery > 0 ? ' + frais de livraison payés par le client' : ''}${split!.ownerDelivery > 0 ? ' + livraison payée par le propriétaire' : ''}), sans aucune dépense déduite. La part du propriétaire avant livraison est de ${fmt(split!.ownerGross)} DA, moins ${fmt(split!.ownerDelivery)} DA de livraison à sa charge (= ${fmt(split!.ownerAfterDelivery)} DA) ${fmt(split!.expenses)} DA de dépenses du véhicule à sa charge : il reste ${fmt(split!.ownerNet)} DA net à reverser au propriétaire.`,
+      `من أصل ${fmt(split!.gross)} دج من إيجارات هذه المركبة، تبلغ حصة الوكالة ${fmt(split!.agencyPart)} دج دون خصم أي مصاريف. حصة المالك قبل التوصيل ${fmt(split!.ownerGross)} دج، ناقص ${fmt(split!.ownerDelivery)} دج توصيل على حسابه (= ${fmt(split!.ownerAfterDelivery)} دج) و${fmt(split!.expenses)} دج من مصاريف المركبة على حسابه: يبقى ${fmt(split!.ownerNet)} دج صافيًا مستحقًا للمالك.`,
       lang)}
   </div>` : ''}
 

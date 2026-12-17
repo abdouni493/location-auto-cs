@@ -225,7 +225,7 @@ export const StepRecap: React.FC = () => {
               </div>
               {ownerPaysDelivery && (
                 <p className="text-xs font-bold" style={{ color: '#047857' }}>
-                  {{ fr: 'Location de 10 jours ou plus : offerts, non facturés.', ar: 'كراء 10 أيام أو أكثر: مجانية وغير مفوترة.' }[lang]}
+                  {{ fr: 'Aéroport d’Alger, 10 jours ou plus : offerts, non facturés.', ar: 'كراء 10 أيام أو أكثر: مجانية وغير مفوترة.' }[lang]}
                 </p>
               )}
               {(['aller', 'retour'] as const).filter(leg => delivery[leg].enabled).map(leg => (

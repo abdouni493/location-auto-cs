@@ -1,6 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Language, ReservationDetails, ReservationWizardData, Client, Car, VehicleInspection, ProtectionAssurance } from '../types';
-import { getDeliveryFeePayer, DELIVERY_OWNER_THRESHOLD_DAYS, AIRPORT_DELIVERY_FEE_DZD } from '../utils/deliveryFee';
+import {
+  getFeePayer, resolvePlaceKind, placeKindLabel, deliveryPlaceToService,
+  DELIVERY_OWNER_THRESHOLD_DAYS, DELIVERY_DEFAULT_FEE_DZD, DeliveryPlace, PlaceKind, PLACE_KINDS,
+} from '../utils/deliveryFee';
 import {
   Currency, DEFAULT_EUR_RATE, carUnitPrices, formatMoney, fromDzd, toDzd,
   roundIn, safeRate, currencySymbol, impliedEurRate,
@@ -74,6 +77,35 @@ const fmtDay = (value?: string) => {
 const fmtHour = (value?: string) => (value ? value.slice(0, 5) : '');
 
 const agencyById = (agencies: any[], id?: string) => (id ? (agencies || []).find(a => a.id === id) : undefined);
+
+/** Libellé d'une agence servant de lieu de livraison (nom + adresse, pour la reconnaissance). */
+const agencyPlaceLabel = (agency: any): string =>
+  agency ? [agency.name, agency.address].filter(Boolean).join(' — ') : '';
+
+/**
+ * Lieu de livraison de l'assistant : la saisie manuelle si elle existe, sinon
+ * l'agence de départ (avec l'éventuel forçage de nature).
+ */
+export const wizardDeliveryPlace = (formData: ReservationWizardData, agencies: any[]): DeliveryPlace => {
+  const saved = formData.step6?.deliveryPlace;
+  if (saved?.source === 'manual') return saved;
+  const dep = agencyById(agencies, formData.step1?.departureAgencyId);
+  return {
+    label: dep ? agencyPlaceLabel(dep) : (saved?.label || formData.step1?.departureLocation || ''),
+    kind: saved?.kind,
+    source: 'agency',
+  };
+};
+
+/**
+ * Ligne `reservation_services` (0 DA) qui fige le lieu de livraison, à écrire
+ * dès qu'une livraison est facturée ou offerte (création ET modification).
+ */
+export const deliveryPlaceServices = (s6: any) => {
+  const hasDelivery = (Number(s6?.deliveryFee) || 0) > 0 || deliverySelectionTotal(s6?.agencyDelivery) > 0;
+  const row = hasDelivery ? deliveryPlaceToService(s6?.deliveryPlace) : null;
+  return row ? [row] : [];
+};
 
 /** Titre d'étape : pictogramme, intitulé et une phrase qui dit quoi faire. */
 const StepHeader: React.FC<{
@@ -182,7 +214,7 @@ export const WizardStepper: React.FC<{
                   layout
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
                     state === 'done'
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                      ? 'border-saas-success-start/40 bg-saas-success-start/15 text-saas-success-start'
                       : state === 'current'
                         ? 'border-transparent bg-linear-to-br from-saas-primary-start to-saas-primary-end text-white shadow-lg'
                         : 'border-saas-border bg-saas-bg text-saas-text-muted'
@@ -206,7 +238,7 @@ export const WizardStepper: React.FC<{
                     animate={{ scaleX: i < currentIndex ? 1 : 0 }}
                     transition={{ duration: 0.35 }}
                     style={{ transformOrigin: lang === 'ar' ? 'right' : 'left' }}
-                    className="absolute inset-0 bg-emerald-500/60"
+                    className="absolute inset-0 bg-saas-success-start/60"
                   />
                 </span>
               )}
@@ -221,6 +253,102 @@ export const WizardStepper: React.FC<{
         </p>
       )}
     </nav>
+  );
+};
+
+export interface WizardChip {
+  step: number;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  label: string;
+  value: string;
+  ok: boolean;
+}
+
+/** Pastilles de synthèse : dates, véhicule, client, total. */
+export const wizardChips = (formData: ReservationWizardData, lang: Language): WizardChip[] => {
+  const T: Tr = (fr, ar) => (lang === 'ar' ? ar : fr);
+  const s1 = formData.step1 || ({} as ReservationWizardData['step1']);
+  const days = rentalDays(s1.departureDate, s1.returnDate);
+  const car = formData.step2?.selectedCar;
+  const client = formData.step4?.selectedClient;
+  const total = Number(formData.step6?.totalPrice) || 0;
+  const cur: Currency = formData.step6?.paymentCurrency === 'EUR' ? 'EUR' : 'DZD';
+  const totalShown = cur === 'EUR' && formData.step6?.totalPriceEur != null
+    ? formatMoney(Number(formData.step6.totalPriceEur), 'EUR')
+    : formatMoney(total, 'DZD');
+  return [
+    {
+      step: 1, icon: CalendarDays, label: T('Dates', 'التواريخ'), ok: days > 0,
+      value: days > 0 ? `${fmtDay(s1.departureDate)} → ${fmtDay(s1.returnDate)} · ${days} ${T('j', 'ي')}` : T('À définir', 'غير محدد'),
+    },
+    { step: 2, icon: CarFront, label: T('Véhicule', 'المركبة'), ok: !!car, value: car ? `${car.brand} ${car.model}` : T('À choisir', 'غير محدد') },
+    { step: 4, icon: User, label: T('Client', 'العميل'), ok: !!client, value: client ? `${client.firstName} ${client.lastName}` : T('À choisir', 'غير محدد') },
+    { step: 6, icon: Wallet, label: T('Total', 'المجموع'), ok: total > 0, value: total > 0 ? totalShown : '—' },
+  ];
+};
+
+/** En-tête de progression : titre de l'étape, pourcentage, pastilles cliquables. */
+export const WizardProgressHeader: React.FC<{
+  lang: Language;
+  steps: WizardStepDef[];
+  current: number;
+  chips: WizardChip[];
+  onSelect: (step: number) => void;
+}> = ({ lang, steps, current, chips, onSelect }) => {
+  const T = useT(lang);
+  const index = Math.max(0, steps.findIndex(s => s.id === current));
+  const step = steps[index];
+  const percent = Math.round(((index + 1) / steps.length) * 100);
+  const StepIcon = step?.icon || CalendarDays;
+  return (
+    <section className="ds-card p-4 sm:p-5 space-y-4">
+      <div className="flex items-center gap-3 min-w-0">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-linear-to-br from-saas-primary-start to-saas-primary-end text-white shadow-lg">
+          <StepIcon size={20} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-saas-text-muted">
+            {T('Étape', 'الخطوة')} {index + 1}/{steps.length}
+          </p>
+          <h2 className="truncate font-display text-lg sm:text-xl font-bold leading-tight text-saas-text-main">
+            {step ? T(step.fr, step.ar) : ''}
+          </h2>
+        </div>
+        <span className="shrink-0 font-display text-2xl font-bold text-saas-primary-via ds-num">{percent}%</span>
+      </div>
+      <div
+        className="h-2 w-full overflow-hidden rounded-full bg-saas-bg"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+      >
+        <motion.div
+          initial={false}
+          animate={{ width: `${percent}%` }}
+          transition={{ duration: 0.35 }}
+          className="h-full rounded-full bg-linear-to-r from-saas-primary-start to-saas-primary-end"
+        />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {chips.map(chip => (
+          <button
+            key={chip.label}
+            type="button"
+            onClick={() => onSelect(chip.step)}
+            className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
+              chip.ok
+                ? 'border-saas-primary-via/30 bg-saas-primary-via/10 text-saas-text-main hover:bg-saas-primary-via/15'
+                : 'border-dashed border-saas-border bg-saas-bg text-saas-text-muted hover:text-saas-text-main'
+            }`}
+          >
+            <chip.icon size={13} className={chip.ok ? 'text-saas-primary-via' : ''} />
+            <span className="text-saas-text-muted">{chip.label} :</span>
+            <span className="truncate ds-num">{chip.value}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 };
 
@@ -332,7 +460,7 @@ export const WizardSummary: React.FC<{
         }`}
       >
         <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-          item.ok ? 'bg-emerald-500/15 text-emerald-400' : 'bg-saas-surface text-saas-text-muted'
+          item.ok ? 'bg-saas-success-start/15 text-saas-success-start' : 'bg-saas-surface text-saas-text-muted'
         }`}>
           {item.ok ? <Check size={14} strokeWidth={3} /> : <item.icon size={14} />}
         </span>
@@ -426,7 +554,11 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
     step6: {
       basePrice: 0,
       additionalFees: 0,
+      // Livraison désactivée par défaut, mais le montant par défaut (3 000 DA)
+      // est conservé : l'activer propose directement ce montant.
       deliveryFee: 0,
+      deliveryEnabled: false,
+      deliveryAmount: DELIVERY_DEFAULT_FEE_DZD,
       totalPrice: 0,
       advancePayment: 0,
       remainingPayment: 0,
@@ -498,6 +630,7 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
 
   const totalSteps = RESERVATION_STEPS.length;
   const stepDef = RESERVATION_STEPS.find(s => s.id === currentStep) || RESERVATION_STEPS[0];
+  const nextStepDef = RESERVATION_STEPS.find(s => s.id === currentStep + 1);
 
   /** Ce qui manque pour quitter une étape ; `null` quand elle est complète. */
   const validateStep = (step: number): string | null => validateWizardStep(step, formData, lang);
@@ -667,11 +800,8 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
           protectionAssuranceId: formData.protectionAssurance?.id || null,
           protectionAssuranceName: formData.protectionAssurance?.name || null,
           protectionAssurancePrice: formData.protectionAssurance?.pricePerDay ?? null,
-          // Frais de livraison — le payeur est déduit de totalDays par un trigger DB.
+          // Frais de livraison — payeur : getFeePayer(lieu figé ci-dessous, durée).
           deliveryFee,
-          // Le supplément « longue durée » n'est plus facturé au client : il est
-          // désormais géré côté propriétaire dans « Bénéfices par véhicule ».
-          longDurationFee: 0,
           createdBy: undefined,
           createdByName: workerFullName || undefined,
         });
@@ -699,6 +829,8 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
         const selectedServices = [
           ...(formData.step5?.additionalServices || []).filter(sv => !isAgencyDeliveryService(sv)),
           ...deliverySelectionToServices(formData.step6?.agencyDelivery),
+          // Lieu de livraison figé (0 DA) : un renommage d'agence ne change rien.
+          ...deliveryPlaceServices(formData.step6),
         ];
         if (selectedServices.length > 0) {
           await ReservationsService.updateReservationServices(reservationId, selectedServices);
@@ -827,10 +959,16 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
 
       {!inspectionMode && (
         <>
+          {/* Titre de l'étape, progression et pastilles (dates, véhicule, client, total). */}
+          <WizardProgressHeader
+            lang={lang}
+            steps={RESERVATION_STEPS}
+            current={currentStep}
+            chips={wizardChips(formData, lang)}
+            onSelect={goToStep}
+          />
+          {/* Barre d'étapes cliquable. */}
           <WizardStepper lang={lang} steps={RESERVATION_STEPS} current={currentStep} onSelect={goToStep} />
-
-          {/* Récapitulatif vivant : ce qui est déjà choisi, cliquable pour y revenir. */}
-          <WizardSummary items={wizardSummaryItems(formData, agencies, lang)} current={currentStep} onSelect={goToStep} />
         </>
       )}
 
@@ -914,7 +1052,8 @@ export const CreateReservationForm: React.FC<CreateReservationFormProps> = ({ la
             </Button>
           ) : (
             <Button variant="primary" iconRight={ArrowRight} onClick={handleNext} className="[&_svg]:rtl:rotate-180">
-              {T('Suivant', 'التالي')}
+              <span className="hidden sm:inline">{T('Suivant', 'التالي')} : </span>
+              {nextStepDef ? T(nextStepDef.fr, nextStepDef.ar) : T('Suivant', 'التالي')}
             </Button>
           )}
         />
@@ -971,6 +1110,11 @@ export const Step1DatesLocations: React.FC<{
 
   const weeks = Math.floor(days / 7);
   const extraDays = days % 7;
+
+  // Aperçu en direct : qui paierait une livraison (règle unique getFeePayer).
+  const previewPlace = wizardDeliveryPlace(formData, agencies);
+  const previewKind = resolvePlaceKind(previewPlace);
+  const previewPayer = getFeePayer(previewPlace, days);
 
   return (
     <div className="space-y-5">
@@ -1096,6 +1240,44 @@ export const Step1DatesLocations: React.FC<{
           </motion.div>
         )}
       </AnimatePresence>
+
+      {s1.departureAgencyId && (
+        <div className={`ds-panel ${previewPayer === 'owner' ? 'ds-panel-success' : 'ds-panel-info'}`} role="status" aria-live="polite">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="min-w-0">
+              <p className="ds-panel-title">
+                <Truck size={15} />
+                {previewPayer === 'owner'
+                  ? T('Livraison : payée par le propriétaire', 'التوصيل: على حساب المالك')
+                  : T('Livraison : payée par le client', 'التوصيل: على حساب العميل')}
+              </p>
+              <p className="ds-panel-text">
+                {previewPayer === 'owner'
+                  ? T(
+                    `Aéroport d’Alger et ${days} jours (${DELIVERY_OWNER_THRESHOLD_DAYS} ou plus) : non facturée au client, retirée de la part du propriétaire.`,
+                    `مطار الجزائر و${days} يوم (${DELIVERY_OWNER_THRESHOLD_DAYS} أو أكثر): لا تُفوتر على العميل، تُخصم من حصة المالك.`,
+                  )
+                  : previewKind === 'main_airport'
+                    ? T(
+                      `Aéroport d’Alger, moins de ${DELIVERY_OWNER_THRESHOLD_DAYS} jours : ajoutée au total du client.`,
+                      `مطار الجزائر، أقل من ${DELIVERY_OWNER_THRESHOLD_DAYS} أيام: تُضاف إلى مجموع العميل.`,
+                    )
+                    : T(
+                      `${placeKindLabel(previewKind, 'fr')} : ajoutée au total du client, quelle que soit la durée.`,
+                      `${placeKindLabel(previewKind, 'ar')}: تُضاف إلى مجموع العميل مهما كانت المدة.`,
+                    )}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5 sm:justify-end">
+              <Badge tone="neutral" icon={MapPin}>{previewPlace.label || '—'}</Badge>
+              <Badge tone="neutral">{placeKindLabel(previewKind, lang)}</Badge>
+            </div>
+          </div>
+          <p className="mt-2 text-[11px] text-saas-text-muted">
+            {T("Le lieu peut être modifié à l'étape « Tarif & paiement ».", 'يمكن تغيير المكان في خطوة « السعر والدفع ».')}
+          </p>
+        </div>
+      )}
     </div>
   );
 };
@@ -2697,7 +2879,7 @@ const PriceLine: React.FC<{
       {hint && <p className="mt-0.5 text-[11px] text-saas-text-muted">{hint}</p>}
     </div>
     <span className={`shrink-0 text-[13px] ds-num ${strong ? 'font-bold' : 'font-semibold'} ${
-      tone === 'success' ? 'text-emerald-400' : tone === 'muted' ? 'text-saas-text-muted' : 'text-saas-text-main'
+      tone === 'success' ? 'text-saas-success-start' : tone === 'muted' ? 'text-saas-text-muted' : 'text-saas-text-main'
     } ${strike ? 'line-through' : ''}`}>
       {value}
     </span>
@@ -2782,11 +2964,33 @@ export const Step6FinalPricing: React.FC<{
   // la même passe que la reprise des valeurs, écrasait le taux enregistré.
   const [rateTouched, setRateTouched] = useState(() => !!(formData.step6 as any)?.euroRate);
 
-  // « Livraison à l'aéroport d'Alger » (`step6.deliveryFee`, en DA) : proposée
-  // pour toute durée ; seul le payeur change avec la durée (cf. utils/deliveryFee).
-  const deliveryFee: number = Number(formData.step6?.deliveryFee) || 0;
-  const setDeliveryFee = (amount: number) =>
-    setFormData(prev => ({ ...prev, step6: { ...prev.step6, deliveryFee: Math.max(0, amount) } }));
+  // ── Livraison : interrupteur, montant (3 000 DA par défaut) et lieu ────────
+  // L'état est LOCAL puis remonté par l'effet de synchronisation : le montant
+  // saisi n'est jamais écrasé par 0 (on ne relit `deliveryFee`, qui vaut 0 quand
+  // la livraison est coupée, qu'en repli pour les anciennes réservations).
+  const s6Seed: any = formData.step6 || {};
+  const [deliveryOn, setDeliveryOn] = useState<boolean>(
+    () => s6Seed.deliveryEnabled ?? (Number(s6Seed.deliveryFee) || 0) > 0,
+  );
+  const [deliveryAmount, setDeliveryAmount] = useState<number | ''>(() => {
+    const saved = s6Seed.deliveryAmount ?? (Number(s6Seed.deliveryFee) || undefined);
+    return saved === undefined || saved === null || saved === '' ? DELIVERY_DEFAULT_FEE_DZD : Math.max(0, Number(saved) || 0);
+  });
+  const deliveryFee: number = deliveryOn ? Math.max(0, Number(deliveryAmount) || 0) : 0;
+  const [placeMode, setPlaceMode] = useState<'agency' | 'manual'>(
+    () => (s6Seed.deliveryPlace?.source === 'manual' ? 'manual' : 'agency'),
+  );
+  const [manualPlace, setManualPlace] = useState<string>(
+    () => (s6Seed.deliveryPlace?.source === 'manual' ? s6Seed.deliveryPlace.label || '' : ''),
+  );
+  const [placeKindOverride, setPlaceKindOverride] = useState<PlaceKind | ''>(() => s6Seed.deliveryPlace?.kind || '');
+  // Lieu « agence » déjà figé (réservation modifiée) : conservé tant que l'agence
+  // de départ ne change pas, même si elle a été renommée depuis.
+  const [frozenAgencyPlace] = useState(() => (
+    s6Seed.deliveryPlace && s6Seed.deliveryPlace.source !== 'manual' && s6Seed.deliveryPlace.label
+      ? { label: s6Seed.deliveryPlace.label as string, depId: formData.step1?.departureAgencyId || formData.step1?.departureAgency || '' }
+      : null
+  ));
 
   // ── Livraison d'agence (aller / retour) ─────────────────────────────────────
   // Calculée depuis les tarifs des agences de départ et de retour, puis librement
@@ -2887,9 +3091,16 @@ export const Step6FinalPricing: React.FC<{
   // Une location rendue le jour même compte pour 1 jour (l'ancien calcul donnait 0 ⇒ prix nul).
   const days = rentalDays(formData.step1?.departureDate, formData.step1?.returnDate);
 
-  // Seuil (jours) à partir duquel la livraison est à la charge du propriétaire.
-  const deliveryThresholdDays = DELIVERY_OWNER_THRESHOLD_DAYS;
-  const deliveryPayer = getDeliveryFeePayer(days, deliveryThresholdDays);
+  // Lieu de livraison et payeur — règle unique getFeePayer(lieu, jours).
+  const agencyPlace = frozenAgencyPlace && frozenAgencyPlace.depId === depAgencyId
+    ? frozenAgencyPlace.label
+    : agencyPlaceLabel(agencyById(agencies, depAgencyId)) || formData.step1?.departureLocation || '';
+  const deliveryPlace: DeliveryPlace = placeMode === 'manual'
+    ? { label: manualPlace.trim(), kind: placeKindOverride || undefined, source: 'manual' }
+    : { label: agencyPlace, kind: placeKindOverride || undefined, source: 'agency' };
+  const detectedPlaceKind = resolvePlaceKind({ label: deliveryPlace.label });
+  const placeKind = resolvePlaceKind(deliveryPlace);
+  const deliveryPayer = getFeePayer(deliveryPlace, days);
   const isOwnerPayingDelivery = days > 0 && deliveryPayer === 'owner';
 
   // ── Taux de change déduit du véhicule ───────────────────────────────────────
@@ -3015,9 +3226,10 @@ export const Step6FinalPricing: React.FC<{
         tvaRate,
         tvaAmount: toDzd(tvaAmount, paymentCurrency, rate),
         deliveryFee: deliveryFeeAmountDzd,
+        deliveryEnabled: deliveryOn,
+        deliveryAmount: Math.max(0, Number(deliveryAmount) || 0),
+        deliveryPlace,
         agencyDelivery: agencyDelivery ?? undefined,
-        // Supplément longue durée retiré de la facturation client.
-        longDurationFee: 0,
         additionalFees: prev.step6?.additionalFees ?? prev.additionalFees,
         advancePayment: advancePaymentDzd,
         advanceIsAuto: advanceInput === '',
@@ -3044,6 +3256,7 @@ export const Step6FinalPricing: React.FC<{
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalPriceDzd, isManualTotal, manualTotal, tvaEnabled, tvaRate, tvaAmount, deliveryFeeAmountDzd, agencyDelivery,
+    deliveryOn, deliveryAmount, deliveryPlace.label, deliveryPlace.kind, deliveryPlace.source,
     cautionEnabled, cautionCurrency, euroAmount, euroRate, assuranceEnabled, assurancePercentage, assuranceAmount,
     finalTotal, deposit, cautionDzd, paymentCurrency, advancePaymentDzd, remainingPaymentDzd, advanceInput, paymentNotes, selectedCar?.id]);
 
@@ -3093,13 +3306,18 @@ export const Step6FinalPricing: React.FC<{
   ].filter(Boolean).join(' + ') || '—';
   const payerNote = isOwnerPayingDelivery
     ? T(
-      `Location de ${days} jours (${deliveryThresholdDays} jours ou plus) : frais pris en charge par le propriétaire, non facturés au client et conservés par ${agencyLabel('fr')}.`,
-      `كراء ${days} يوم (${deliveryThresholdDays} أيام أو أكثر): الرسوم على عاتق المالك، لا تُفوتر على العميل وتبقى من حق ${agencyLabel('ar')}.`,
+      `Aéroport d’Alger et ${days} jours (${DELIVERY_OWNER_THRESHOLD_DAYS} ou plus) : le propriétaire paie. Non facturée au client, retirée de la part du propriétaire et conservée par ${agencyLabel('fr')}.`,
+      `مطار الجزائر و${days} يوم (${DELIVERY_OWNER_THRESHOLD_DAYS} أو أكثر): المالك يدفع. لا تُفوتر على العميل، تُخصم من حصة المالك وتبقى لـ ${agencyLabel('ar')}.`,
     )
-    : T(
-      `Location de moins de ${deliveryThresholdDays} jours : frais facturés au client et conservés par ${agencyLabel('fr')}.`,
-      `كراء أقل من ${deliveryThresholdDays} أيام: الرسوم تُفوتر على العميل وتبقى من حق ${agencyLabel('ar')}.`,
-    );
+    : placeKind === 'main_airport'
+      ? T(
+        `Aéroport d’Alger, moins de ${DELIVERY_OWNER_THRESHOLD_DAYS} jours : le client paie, ajoutée au total.`,
+        `مطار الجزائر، أقل من ${DELIVERY_OWNER_THRESHOLD_DAYS} أيام: العميل يدفع، تُضاف إلى المجموع.`,
+      )
+      : T(
+        `${placeKindLabel(placeKind, 'fr')} : le client paie quelle que soit la durée, ajoutée au total.`,
+        `${placeKindLabel(placeKind, 'ar')}: العميل يدفع مهما كانت المدة، تُضاف إلى المجموع.`,
+      );
   const showAgencyDelivery = !!agencyDelivery && (
     agencyDelivery.aller.amount > 0 || agencyDelivery.retour.amount > 0 || agencyDelivery.aller.enabled || agencyDelivery.retour.enabled
   );
@@ -3119,17 +3337,12 @@ export const Step6FinalPricing: React.FC<{
     if (!isNaN(n) && n > 0) setEuroRate(n);
   };
 
+  const deliveryFeesTotalDzd = deliveryFeeAmountDzd + agencyDeliveryDzd;
+  const nights = `${days} ${T(days > 1 ? 'jours' : 'jour', 'يوم')}`;
+  const payerTone = isOwnerPayingDelivery ? 'success' : 'info';
+
   return (
     <div className="space-y-5">
-      <StepHeader
-        icon={Calculator}
-        title={T('Tarif et paiement', 'السعر والدفع')}
-        subtitle={T(
-          'Vérifiez le prix, ajustez-le si besoin et indiquez ce que le client règle aujourd’hui.',
-          'تحقق من السعر وعدّله عند الحاجة وحدد ما يدفعه العميل اليوم.',
-        )}
-      />
-
       {!selectedCar && (
         <Notice tone="warning" icon={AlertTriangle}>
           <span className="font-bold">{T('Aucun véhicule sélectionné', 'لم يتم اختيار مركبة')}</span>
@@ -3139,78 +3352,130 @@ export const Step6FinalPricing: React.FC<{
         </Notice>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5 items-start">
-        {/* ── Colonne principale ─────────────────────────────────────────── */}
-        <div className="space-y-5 min-w-0">
-          <Section title={T('Récapitulatif', 'الملخص')} icon={ClipboardList}>
-            <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
-              {!hideClientInfo && client && (
-                <div className="ds-well p-3 flex items-center gap-3 min-w-0">
-                  {client.profilePhoto ? (
-                    <img src={client.profilePhoto} alt="" referrerPolicy="no-referrer" className="h-12 w-12 shrink-0 rounded-full object-cover" />
-                  ) : (
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-saas-primary-via/15 font-display text-[15px] font-bold text-saas-primary-via">
-                      {`${(client.firstName || '?')[0] || ''}${(client.lastName || '')[0] || ''}`.toUpperCase()}
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Client', 'العميل')}</p>
-                    <p className="truncate text-[14px] font-bold text-saas-text-main">{client.firstName} {client.lastName}</p>
-                    <p className="truncate text-[12px] text-saas-text-muted" dir="auto">
-                      {[client.phone, client.email].filter(Boolean).join(' · ') || '—'}
-                    </p>
-                  </div>
-                </div>
-              )}
-              {selectedCar && (
-                <div className="ds-well p-3 flex items-center gap-3 min-w-0">
-                  <CarPicture src={selectedCar.images?.[0]} alt={`${selectedCar.brand} ${selectedCar.model}`} className="h-12 w-16 shrink-0 rounded-lg" />
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Véhicule', 'المركبة')}</p>
-                    <p className="truncate text-[14px] font-bold text-saas-text-main">{selectedCar.brand} {selectedCar.model}</p>
-                    <p className="truncate text-[12px] text-saas-text-muted" dir="auto">
-                      {[selectedCar.registration, selectedCar.color, selectedCar.energy, selectedCar.transmission].filter(Boolean).join(' · ')}
-                    </p>
-                  </div>
-                </div>
-              )}
-              <div className="ds-well p-3 flex items-start gap-3 min-w-0">
-                <OptionIcon icon={KeyRound} />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Départ', 'المغادرة')}</p>
-                  <p className="truncate text-[13px] font-bold text-saas-text-main">{depLabel}</p>
-                  <p className="text-[12px] text-saas-text-muted">{fmtDay(s1.departureDate)}{s1.departureTime ? ` · ${fmtHour(s1.departureTime)}` : ''}</p>
-                </div>
+      {/* ── Bandeau : véhicule, durée, payeur de la livraison, total, devise ── */}
+      <section className="relative overflow-hidden rounded-3xl bg-linear-to-br from-saas-primary-start via-saas-primary-via to-saas-primary-end p-4 sm:p-6 text-white shadow-xl">
+        <span aria-hidden className="pointer-events-none absolute -end-16 -top-20 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
+        <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] gap-5 lg:items-center">
+          <div className="flex items-center gap-4 min-w-0">
+            {selectedCar && (
+              <CarPicture
+                src={selectedCar.images?.[0]}
+                alt={`${selectedCar.brand} ${selectedCar.model}`}
+                className="h-16 w-24 sm:h-20 sm:w-28 shrink-0 rounded-2xl ring-2 ring-white/25"
+              />
+            )}
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/70">{T('Tarif et paiement', 'السعر والدفع')}</p>
+              <h3 className="truncate font-display text-xl sm:text-2xl font-bold leading-tight">
+                {selectedCar ? `${selectedCar.brand} ${selectedCar.model}` : T('Véhicule à choisir', 'مركبة غير محددة')}
+              </h3>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] font-semibold">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1"><Hourglass size={12} /> {nights}</span>
+                {deliveryFeesTotalDzd > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1">
+                    <Truck size={12} />
+                    {isOwnerPayingDelivery
+                      ? T('Livraison payée par le propriétaire', 'التوصيل على حساب المالك')
+                      : T('Livraison payée par le client', 'التوصيل على حساب العميل')}
+                  </span>
+                )}
+                {isManualTotal && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1"><PenLine size={12} /> {T('Montant forcé', 'مبلغ يدوي')}</span>
+                )}
               </div>
-              <div className="ds-well p-3 flex items-start gap-3 min-w-0">
-                <OptionIcon icon={Flag} />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Retour', 'العودة')}</p>
-                  <p className="truncate text-[13px] font-bold text-saas-text-main">{retLabel}</p>
-                  <p className="text-[12px] text-saas-text-muted">{fmtDay(s1.returnDate)}{s1.returnTime ? ` · ${fmtHour(s1.returnTime)}` : ''}</p>
-                </div>
-              </div>
-              {driverLine && (
-                <div className="ds-well p-3 flex items-center gap-3 min-w-0 md:col-span-2">
-                  <OptionIcon icon={User} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Chauffeur', 'السائق')}</p>
-                    <p className="truncate text-[13px] font-bold text-saas-text-main">{driverLine.name || driverLine.service_name}</p>
-                  </div>
-                  {Number(driverLine.driver_caution) > 0 && (
-                    <Badge tone="info" icon={Lock}>{formatMoney(Number(driverLine.driver_caution), 'DZD')}</Badge>
-                  )}
-                </div>
-              )}
             </div>
-          </Section>
+          </div>
+          <div className="flex flex-col items-start lg:items-end gap-2">
+            <motion.p
+              key={totalPrice}
+              initial={{ opacity: 0.4, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="font-display text-3xl sm:text-4xl font-bold leading-none ds-num"
+            >
+              {fmt(totalPrice)}
+            </motion.p>
+            {paymentCurrency === 'EUR' && <p className="text-[12px] text-white/80 ds-num">≈ {formatMoney(totalPriceDzd, 'DZD')}</p>}
+            <div className="rounded-xl bg-white/95 p-0.5 text-saas-text-main">
+              <SegmentedTabs size="sm" options={currencyOptions} value={paymentCurrency} onChange={switchPaymentCurrency} />
+            </div>
+          </div>
+        </div>
+        <Reveal open={paymentCurrency === 'EUR'}>
+          <div className="relative mt-4 flex flex-wrap items-end gap-3 rounded-2xl bg-white/95 p-3 text-saas-text-main">
+            <Field label={T('Taux de change (DA / €)', 'سعر الصرف (دج / €)')} className="w-44">
+              <Input
+                type="number"
+                inputMode="decimal"
+                min={1}
+                step="0.01"
+                value={euroRate}
+                placeholder={String(DEFAULT_EUR_RATE)}
+                onChange={e => handleRateInput(e.target.value)}
+                className="text-end font-bold ds-num"
+              />
+            </Field>
+            {suggestedRate !== null && (
+              rateTouched && euroRate !== suggestedRate ? (
+                <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => { setRateTouched(false); setEuroRate(suggestedRate); }}>
+                  {T(`Taux du véhicule (${suggestedRate})`, `سعر المركبة (${suggestedRate})`)}
+                </Button>
+              ) : (
+                <Badge tone="success">{T('Déduit des tarifs du véhicule', 'مستنتج من أسعار المركبة')}</Badge>
+              )
+            )}
+          </div>
+        </Reveal>
+      </section>
 
+      {/* ── Client, véhicule, trajet ── */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {!hideClientInfo && (
+          <div className="ds-card p-4 min-w-0"><div className="flex items-center gap-3 min-w-0">
+            {client?.profilePhoto ? (
+              <img src={client.profilePhoto} alt="" referrerPolicy="no-referrer" className="h-11 w-11 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-saas-primary-via/15 font-display text-[14px] font-bold text-saas-primary-via">
+                {client ? `${(client.firstName || '?')[0] || ''}${(client.lastName || '')[0] || ''}`.toUpperCase() : <User size={16} />}
+              </span>
+            )}
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Client', 'العميل')}</p>
+              <p className="truncate text-[14px] font-bold text-saas-text-main">{client ? `${client.firstName} ${client.lastName}` : '—'}</p>
+              <p className="truncate text-[12px] text-saas-text-muted" dir="auto">{[client?.phone, client?.email].filter(Boolean).join(' · ') || '—'}</p>
+            </div>
+          </div></div>
+        )}
+        <div className="ds-card p-4 min-w-0"><div className="flex items-center gap-3 min-w-0">
+          <OptionIcon icon={CarFront} />
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Véhicule', 'المركبة')}</p>
+            <p className="truncate text-[14px] font-bold text-saas-text-main">{selectedCar ? `${selectedCar.brand} ${selectedCar.model}` : '—'}</p>
+            <p className="truncate text-[12px] text-saas-text-muted" dir="auto">
+              {[selectedCar?.registration, selectedCar?.energy, selectedCar?.transmission].filter(Boolean).join(' · ') || '—'}
+            </p>
+          </div>
+        </div></div>
+        <div className={`ds-card p-4 min-w-0 ${hideClientInfo ? 'md:col-span-2' : ''}`}><div className="flex items-center gap-3 min-w-0">
+          <OptionIcon icon={MapPin} />
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Trajet', 'الرحلة')}</p>
+            <p className="truncate text-[13px] font-bold text-saas-text-main">{depLabel} → {retLabel}</p>
+            <p className="truncate text-[12px] text-saas-text-muted">
+              {fmtDay(s1.departureDate)}{s1.departureTime ? ` · ${fmtHour(s1.departureTime)}` : ''} → {fmtDay(s1.returnDate)}{s1.returnTime ? ` · ${fmtHour(s1.returnTime)}` : ''}
+            </p>
+          </div>
+        </div></div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-5 items-start">
+        {/* ── Colonne gauche : prix, services, livraison, TVA, caution ── */}
+        <div className="space-y-5 min-w-0">
           <Section
-            title={T('Durée de location', 'مدة الكراء')}
-            icon={Hourglass}
+            title={T('Prix de location', 'سعر الكراء')}
+            icon={CarFront}
             actions={<Badge tone="primary"><span className="ds-num">{days}</span> {T(days > 1 ? 'jours' : 'jour', 'يوم')}</Badge>}
           >
-            <div className="p-4 sm:p-5 space-y-3">
+            <div className="p-4 sm:p-5 space-y-4">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <Field label={T('Semaines', 'أسابيع')}>
                   <Input
@@ -3238,13 +3503,9 @@ export const Step6FinalPricing: React.FC<{
                 <div className="ds-well col-span-2 px-3 py-2.5 min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Facturation', 'الفوترة')}</p>
                   <p className="truncate text-[14px] font-bold text-saas-text-main">{billing}</p>
-                  <p className="truncate text-[11px] text-saas-text-muted">{T('Retour le', 'العودة في')} {fmtDay(s1.returnDate)}</p>
+                  <p className="truncate text-[11px] text-saas-text-muted">{T('Modifier la durée déplace la date de retour.', 'تعديل المدة يغيّر تاريخ العودة.')}</p>
                 </div>
               </div>
-              <p className="flex items-center gap-1.5 text-[12px] text-saas-text-muted">
-                <Info size={13} className="shrink-0" />
-                {T('Modifier la durée déplace la date de retour.', 'تعديل المدة يغيّر تاريخ العودة.')}
-              </p>
               <AnimatePresence>
                 {periodConflict && (
                   <Notice tone="error" icon={AlertTriangle}>
@@ -3255,11 +3516,6 @@ export const Step6FinalPricing: React.FC<{
                   </Notice>
                 )}
               </AnimatePresence>
-            </div>
-          </Section>
-
-          <Section title={T('Location du véhicule', 'كراء المركبة')} icon={CarFront}>
-            <div className="p-4 sm:p-5 space-y-4">
               {selectedCar && (
                 <div className="grid grid-cols-3 gap-2">
                   {([
@@ -3273,7 +3529,7 @@ export const Step6FinalPricing: React.FC<{
                         {formatMoney(row.dzd || 0, 'DZD')}
                       </p>
                       <p
-                        className={`truncate text-[12px] font-semibold ds-num ${paymentCurrency === 'EUR' ? 'text-amber-400' : 'text-amber-400/60'}`}
+                        className={`truncate text-[12px] font-semibold ds-num ${paymentCurrency === 'EUR' ? 'text-saas-warning-start' : 'text-saas-text-muted'}`}
                         title={row.explicit
                           ? T('Tarif en euros défini pour ce véhicule', 'سعر باليورو محدد لهذه المركبة')
                           : T(`Converti au taux de ${rate} DA/€`, `محول بسعر ${rate} د.ج/€`)}
@@ -3303,13 +3559,20 @@ export const Step6FinalPricing: React.FC<{
             </div>
           </Section>
 
-          <Section title={T('Options et frais', 'الخيارات والرسوم')} icon={Receipt}>
-            <div className="p-4 sm:p-5 space-y-4">
-              {priceServices.length > 0 || formData.protectionAssurance ? (
+          <Section title={T('Services', 'الخدمات')} icon={Sparkles}>
+            <div className="p-4 sm:p-5">
+              {priceServices.length > 0 || formData.protectionAssurance || driverLine ? (
                 <div className="divide-y divide-saas-border">
                   {priceServices.map((service: any, i: number) => (
                     <PriceLine key={service.id || i} label={service.name || service.service_name} value={fmtDzd(Number(service.price) || 0)} />
                   ))}
+                  {driverLine && (
+                    <PriceLine
+                      label={<span className="inline-flex items-center gap-1.5"><User size={13} className="text-saas-primary-via" /> {driverLine.name || driverLine.service_name}</span>}
+                      hint={Number(driverLine.driver_caution) > 0 ? `${T('Caution chauffeur', 'ضمان السائق')} : ${formatMoney(Number(driverLine.driver_caution), 'DZD')}` : undefined}
+                      value={fmtDzd(Number(driverLine.price) || 0)}
+                    />
+                  )}
                   {formData.protectionAssurance && (
                     <PriceLine
                       label={<span className="inline-flex items-center gap-1.5"><ShieldCheck size={13} className="text-saas-primary-via" /> {formData.protectionAssurance.name}</span>}
@@ -3317,60 +3580,120 @@ export const Step6FinalPricing: React.FC<{
                       value={fmt(protectionAssuranceCost)}
                     />
                   )}
-                  <PriceLine strong label={T('Total des options', 'مجموع الخيارات')} value={fmt(optionsTotal)} />
+                  <PriceLine strong label={T('Total des services', 'مجموع الخدمات')} value={fmt(optionsTotal)} />
                 </div>
               ) : (
                 <p className="flex items-center gap-1.5 text-[13px] text-saas-text-muted">
                   <Info size={14} className="shrink-0" />
-                  {T("Aucune option choisie à l'étape 5.", 'لم يتم اختيار أي خيار في الخطوة 5.')}
+                  {T("Aucun service choisi à l'étape 5.", 'لم يتم اختيار أي خدمة في الخطوة 5.')}
                 </p>
               )}
+            </div>
+          </Section>
 
-              {days > 0 && (
-                <div className="ds-well p-3 sm:p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <OptionIcon icon={Plane} />
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-bold text-saas-text-main">{T('Livraison à Alger (aéroport)', 'التوصيل إلى الجزائر (المطار)')}</p>
-                        <p className="text-[11px] text-saas-text-muted">{payerNote}</p>
-                      </div>
-                    </div>
-                    <Switch
-                      checked={deliveryFee > 0}
-                      onChange={v => setDeliveryFee(v ? AIRPORT_DELIVERY_FEE_DZD : 0)}
-                      ariaLabel={T('Livraison à Alger (aéroport)', 'التوصيل إلى الجزائر (المطار)')}
-                    />
-                  </div>
-                  <Reveal open={deliveryFee > 0}>
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
-                      <div className="w-40">
-                        <MoneyInput
-                          symbol="DA"
-                          step={100}
-                          value={deliveryFee}
-                          onChange={e => setDeliveryFee(Math.max(0, Number(e.target.value) || 0))}
-                          aria-label={T('Montant de la livraison (DA)', 'مبلغ التوصيل (دج)')}
+          <Section
+            title={T('Livraison', 'التوصيل')}
+            icon={Truck}
+            actions={
+              <Switch
+                checked={deliveryOn}
+                onChange={setDeliveryOn}
+                label={deliveryOn ? T('Activée', 'مفعّلة') : T('Désactivée', 'معطّلة')}
+              />
+            }
+          >
+            <div className="p-4 sm:p-5 space-y-4">
+              <Reveal open={deliveryOn}>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_200px] gap-3">
+                    <Field
+                      label={T('Lieu de livraison', 'مكان التوصيل')}
+                      hint={placeMode === 'agency'
+                        ? T('Repris de l’agence de départ.', 'مأخوذ من وكالة المغادرة.')
+                        : T('Saisi à la main (ex. « Aéroport Houari Boumediene, Alger »).', 'مُدخل يدويًا (مثال: « مطار هواري بومدين، الجزائر »).')}
+                    >
+                      <div className="space-y-2">
+                        <SegmentedTabs
+                          size="sm"
+                          options={[
+                            { value: 'agency' as const, label: T('Agence de départ', 'وكالة المغادرة') },
+                            { value: 'manual' as const, label: T('Autre lieu', 'مكان آخر') },
+                          ]}
+                          value={placeMode}
+                          onChange={setPlaceMode}
                         />
+                        {placeMode === 'agency' ? (
+                          <div className="ds-well flex min-h-[42px] items-center gap-2 px-3 text-[13px] font-semibold text-saas-text-main">
+                            <Building2 size={14} className="shrink-0 text-saas-text-muted" />
+                            <span className="truncate">{deliveryPlace.label || T('Aucune agence de départ', 'لا توجد وكالة مغادرة')}</span>
+                          </div>
+                        ) : (
+                          <Input
+                            value={manualPlace}
+                            onChange={e => setManualPlace(e.target.value)}
+                            placeholder={T('Aéroport, agence, adresse…', 'مطار، وكالة، عنوان…')}
+                          />
+                        )}
                       </div>
+                    </Field>
+                    <Field label={T('Montant (DA)', 'المبلغ (دج)')} hint={T(`Défaut : ${formatMoney(DELIVERY_DEFAULT_FEE_DZD, 'DZD')}`, `الافتراضي: ${formatMoney(DELIVERY_DEFAULT_FEE_DZD, 'DZD')}`)}>
+                      <MoneyInput
+                        symbol="DA"
+                        step={100}
+                        value={deliveryAmount}
+                        onChange={e => {
+                          const raw = e.target.value.trim();
+                          if (raw === '') { setDeliveryAmount(''); return; }
+                          setDeliveryAmount(Math.max(0, Number(raw) || 0));
+                        }}
+                        aria-label={T('Montant de la livraison (DA)', 'مبلغ التوصيل (دج)')}
+                      />
+                    </Field>
+                  </div>
+                  <Field
+                    label={T('Type de lieu', 'نوع المكان')}
+                    hint={T(`Détecté : ${placeKindLabel(detectedPlaceKind, 'fr')}. Forcez-le si le nom est ambigu.`, `المكتشف: ${placeKindLabel(detectedPlaceKind, 'ar')}. غيّره إذا كان الاسم غامضًا.`)}
+                    className="sm:max-w-sm"
+                  >
+                    <Select value={placeKindOverride} onChange={e => setPlaceKindOverride(e.target.value as PlaceKind | '')}>
+                      <option value="">{T('Automatique', 'تلقائي')} — {placeKindLabel(detectedPlaceKind, lang)}</option>
+                      {PLACE_KINDS.map(k => <option key={k} value={k}>{placeKindLabel(k, lang)}</option>)}
+                    </Select>
+                  </Field>
+                </div>
+              </Reveal>
+
+              {(deliveryOn || showAgencyDelivery) && days > 0 && (
+                <div className={`ds-panel ${isOwnerPayingDelivery ? 'ds-panel-success' : 'ds-panel-info'}`} role="note">
+                  <p className="ds-panel-title">
+                    <Wallet size={15} />
+                    {isOwnerPayingDelivery
+                      ? T('Qui paie ? Le propriétaire du véhicule', 'من يدفع؟ مالك المركبة')
+                      : T('Qui paie ? Le client', 'من يدفع؟ العميل')}
+                  </p>
+                  <p className="ds-panel-text">{payerNote}</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Badge tone="neutral" icon={MapPin}>{placeKindLabel(placeKind, lang)}</Badge>
+                    <Badge tone="neutral" icon={Hourglass}>{nights}</Badge>
+                    <Badge tone={payerTone}>
                       {isOwnerPayingDelivery
-                        ? <Badge tone="success">{T('Non facturée au client', 'غير مفوترة على العميل')}</Badge>
-                        : <Badge tone="info">{T('Facturée au client', 'مفوترة على العميل')}</Badge>}
-                    </div>
-                  </Reveal>
+                        ? T(`Offerte au client — ${formatMoney(deliveryFeesTotalDzd, 'DZD')} non facturés`, `مجانية للعميل — ${formatMoney(deliveryFeesTotalDzd, 'DZD')} غير مفوترة`)
+                        : T(`+${formatMoney(deliveryFeesTotalDzd, 'DZD')} au total`, `+${formatMoney(deliveryFeesTotalDzd, 'DZD')} إلى المجموع`)}
+                    </Badge>
+                  </div>
                 </div>
               )}
 
               {showAgencyDelivery && agencyDelivery && (
                 <div className="ds-well p-3 sm:p-4 space-y-3">
                   <div className="flex items-start gap-2.5">
-                    <OptionIcon icon={Truck} />
+                    <OptionIcon icon={Building2} />
                     <div className="min-w-0">
-                      <p className="text-[13px] font-bold text-saas-text-main">{T("Livraison par l'agence", 'توصيل الوكالة')}</p>
+                      <p className="text-[13px] font-bold text-saas-text-main">{T("Frais d'agence (aller / retour)", 'رسوم الوكالة (ذهاب / إياب)')}</p>
                       <p className="text-[11px] text-saas-text-muted">
                         {T(
-                          "Proposée d'après les agences de départ et de retour. Désactivez une étape pour ne pas la retenir.",
-                          'مقترحة حسب وكالتي الانطلاق والإرجاع. ألغِ تفعيل مرحلة لعدم احتسابها.',
+                          "Proposés d'après les agences de départ et de retour ; même payeur que la livraison.",
+                          'مقترحة حسب وكالتي الانطلاق والإرجاع؛ نفس دافع التوصيل.',
                         )}
                       </p>
                     </div>
@@ -3399,76 +3722,40 @@ export const Step6FinalPricing: React.FC<{
                       </div>
                     );
                   })}
-                  <PriceLine
-                    strong
-                    label={T('Total livraison', 'مجموع التوصيل')}
-                    hint={payerNote}
-                    value={fmt(agencyDeliveryAmount)}
-                    strike={isOwnerPayingDelivery && agencyDeliveryAmount > 0}
-                    tone={isOwnerPayingDelivery ? 'success' : undefined}
-                  />
                 </div>
               )}
 
-              <div className="ds-well p-3 sm:p-4 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <OptionIcon icon={Receipt} />
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-bold text-saas-text-main">{T('TVA', 'الضريبة على القيمة المضافة')}</p>
-                      <p className="text-[11px] text-saas-text-muted">
-                        {T('Calculée sur le véhicule et les options, hors livraison.', 'تُحسب على المركبة والخيارات، دون التوصيل.')}
-                      </p>
-                    </div>
-                  </div>
-                  <Switch checked={tvaEnabled} onChange={setTvaEnabled} ariaLabel={T('Appliquer la TVA', 'تطبيق الضريبة')} />
-                </div>
-                <Reveal open={tvaEnabled}>
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="w-32">
-                      <Select value={tvaRate} onChange={e => setTvaRate(Number(e.target.value))} aria-label={T('Taux de TVA', 'معدل الضريبة')}>
-                        {tvaRates.map(r => <option key={r} value={r}>{r} %</option>)}
-                      </Select>
-                    </div>
-                    <span className="text-[14px] font-bold text-saas-text-main ds-num">{fmt(tvaAmount)}</span>
-                  </div>
-                </Reveal>
-              </div>
+              {!deliveryOn && !showAgencyDelivery && (
+                <p className="flex items-center gap-1.5 text-[13px] text-saas-text-muted">
+                  <Info size={14} className="shrink-0" />
+                  {T(
+                    `Pas de livraison. Activez-la pour proposer ${formatMoney(Number(deliveryAmount) || DELIVERY_DEFAULT_FEE_DZD, 'DZD')}.`,
+                    `بدون توصيل. فعّله لاقتراح ${formatMoney(Number(deliveryAmount) || DELIVERY_DEFAULT_FEE_DZD, 'DZD')}.`,
+                  )}
+                </p>
+              )}
+            </div>
+          </Section>
 
-              <div className="ds-panel ds-panel-success">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="ds-panel-title"><Wallet size={15} /> {T('Total de la location', 'مجموع الكراء')}</p>
-                    <p className="ds-panel-text">
-                      {isManualTotal
-                        ? T(`Montant forcé — calculé : ${fmt(computedPrice)}`, `مبلغ محدد يدويًا — المحسوب: ${fmt(computedPrice)}`)
-                        : T('Calculé automatiquement, modifiable directement.', 'محسوب تلقائيًا، قابل للتعديل مباشرة.')}
-                    </p>
+          <Section
+            title={T('TVA', 'الضريبة على القيمة المضافة')}
+            icon={Receipt}
+            actions={<Switch checked={tvaEnabled} onChange={setTvaEnabled} ariaLabel={T('Appliquer la TVA', 'تطبيق الضريبة')} />}
+          >
+            <div className="p-4 sm:p-5">
+              <p className="text-[12px] text-saas-text-muted">
+                {T('Calculée sur le véhicule et les services, hors livraison.', 'تُحسب على المركبة والخدمات، دون التوصيل.')}
+              </p>
+              <Reveal open={tvaEnabled}>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+                  <div className="w-32">
+                    <Select value={tvaRate} onChange={e => setTvaRate(Number(e.target.value))} aria-label={T('Taux de TVA', 'معدل الضريبة')}>
+                      {tvaRates.map(r => <option key={r} value={r}>{r} %</option>)}
+                    </Select>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-full sm:w-48">
-                      <MoneyInput
-                        symbol={currencySymbol(paymentCurrency)}
-                        step={paymentCurrency === 'EUR' ? '0.01' : '1'}
-                        value={manualTotal === '' ? computedPrice : manualTotal}
-                        onChange={e => {
-                          const value = e.target.value.trim();
-                          if (value === '') { setManualTotal(''); return; }
-                          const n = parseFloat(value);
-                          if (!isNaN(n) && n >= 0) setManualTotal(roundIn(n, paymentCurrency));
-                        }}
-                        aria-label={T('Total de la location', 'مجموع الكراء')}
-                        className={`!text-[17px] ${isManualTotal ? '!border-amber-400' : ''}`}
-                      />
-                    </div>
-                    {isManualTotal && (
-                      <Button size="sm" variant="outline" icon={RotateCcw} onClick={() => setManualTotal('')} title={T('Revenir au total calculé', 'العودة إلى المجموع المحسوب')}>
-                        {T('Recalculer', 'إعادة الحساب')}
-                      </Button>
-                    )}
-                  </div>
+                  <span className="text-[14px] font-bold text-saas-text-main ds-num">{fmt(tvaAmount)}</span>
                 </div>
-              </div>
+              </Reveal>
             </div>
           </Section>
 
@@ -3563,51 +3850,113 @@ export const Step6FinalPricing: React.FC<{
               </p>
             )}
           </Section>
+        </div>
 
-          <Section
-            title={T('Paiement', 'الدفع')}
-            icon={Wallet}
-            actions={
+        {/* ── Colonne droite (collante) : reçu client puis paiement ── */}
+        <aside className="order-first xl:order-last xl:sticky xl:top-24 min-w-0 space-y-4">
+          <div className="ds-card overflow-hidden">
+            <div className="flex items-center justify-between gap-2 border-b border-dashed border-saas-border px-4 sm:px-5 py-3">
+              <p className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-wider text-saas-text-muted">
+                <Receipt size={14} /> {T('Récapitulatif client', 'ملخص العميل')}
+              </p>
+              <span className="text-[11px] font-semibold text-saas-text-muted">{nights}</span>
+            </div>
+            <div className="px-4 sm:px-5 py-2 divide-y divide-dashed divide-saas-border">
+              <PriceLine label={T('Location du véhicule', 'كراء المركبة')} hint={billing} value={fmt(calculatedBasePrice)} />
+              {optionsTotal > 0 && <PriceLine label={T('Services', 'الخدمات')} value={fmt(optionsTotal)} />}
+              {deliveryFeesTotalAmount > 0 && (
+                <PriceLine
+                  label={T('Frais de livraison', 'رسوم التوصيل')}
+                  hint={isOwnerPayingDelivery
+                    ? T('Offerte au client — payée par le propriétaire', 'مجانية للعميل — على حساب المالك')
+                    : deliveryPlace.label || undefined}
+                  value={fmt(deliveryFeesTotalAmount)}
+                  strike={isOwnerPayingDelivery}
+                  tone={isOwnerPayingDelivery ? 'success' : undefined}
+                />
+              )}
+              {tvaEnabled && <PriceLine label={`${T('TVA', 'الضريبة')} (${tvaRate} %)`} value={fmt(tvaAmount)} />}
+              {isManualTotal && adjustment !== 0 && (
+                <PriceLine
+                  tone="muted"
+                  label={T('Ajustement manuel', 'تعديل يدوي')}
+                  value={`${adjustment > 0 ? '+' : '−'} ${fmt(Math.abs(adjustment))}`}
+                />
+              )}
+            </div>
+            <div className="border-t-2 border-dashed border-saas-border bg-saas-bg px-4 sm:px-5 py-4 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[12px] font-bold uppercase tracking-[0.16em] text-saas-text-muted">{T('Total client', 'مجموع العميل')}</span>
+                {isManualTotal && (
+                  <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => setManualTotal('')} title={T('Revenir au total calculé', 'العودة إلى المجموع المحسوب')}>
+                    {T('Recalculer', 'إعادة الحساب')}
+                  </Button>
+                )}
+              </div>
+              <MoneyInput
+                symbol={currencySymbol(paymentCurrency)}
+                step={paymentCurrency === 'EUR' ? '0.01' : '1'}
+                value={manualTotal === '' ? computedPrice : manualTotal}
+                onChange={e => {
+                  const value = e.target.value.trim();
+                  if (value === '') { setManualTotal(''); return; }
+                  const n = parseFloat(value);
+                  if (!isNaN(n) && n >= 0) setManualTotal(roundIn(n, paymentCurrency));
+                }}
+                aria-label={T('Total de la location', 'مجموع الكراء')}
+                className={`!text-[18px] ${isManualTotal ? '!border-saas-warning-start' : ''}`}
+              />
+              <p className="text-[11px] text-saas-text-muted">
+                {isManualTotal
+                  ? T(`Montant forcé — calculé : ${fmt(computedPrice)}`, `مبلغ محدد يدويًا — المحسوب: ${fmt(computedPrice)}`)
+                  : T('Calculé automatiquement, modifiable directement.', 'محسوب تلقائيًا، قابل للتعديل مباشرة.')}
+              </p>
+            </div>
+          </div>
+
+          <div className="ds-card p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-wider text-saas-text-muted">
+                <Wallet size={14} /> {T('Paiement', 'الدفع')}
+              </p>
               <Badge tone={remainingPayment > 0 ? 'warning' : 'success'}>
                 {remainingPayment > 0 ? T('Solde à régler', 'رصيد مستحق') : T('Réglée en totalité', 'مدفوعة بالكامل')}
               </Badge>
-            }
-          >
-            <div className="p-4 sm:p-5 space-y-5">
-              <div>
-                <div className="mb-2 flex justify-between text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">
-                  <span>{existingReservation ? T('Déjà encaissé', 'المحصّل') : T('Payé à la réservation', 'مدفوع عند الحجز')}</span>
-                  <span>{T('Reste à payer', 'المتبقي')}</span>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-saas-bg">
-                  <motion.div
-                    initial={false}
-                    animate={{ width: `${paidPct}%` }}
-                    transition={{ duration: 0.35 }}
-                    className="h-full rounded-full bg-emerald-500"
-                  />
-                </div>
-                <div className="mt-2 flex justify-between text-[14px] font-bold ds-num">
-                  <span className="text-emerald-400">{fmt(advancePayment)}</span>
-                  <span className={remainingPayment > 0 ? 'text-amber-400' : 'text-saas-text-muted'}>{fmt(remainingPayment)}</span>
-                </div>
+            </div>
+            <div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-saas-bg">
+                <motion.div
+                  initial={false}
+                  animate={{ width: `${paidPct}%` }}
+                  transition={{ duration: 0.35 }}
+                  className="h-full rounded-full bg-saas-success-start"
+                />
               </div>
-
-              {existingReservation ? (
-                // Les montants figurent déjà au-dessus : on rappelle seulement où les gérer.
-                <p className="flex items-start gap-1.5 text-[12px] text-saas-text-muted">
+            </div>
+            {existingReservation ? (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="ds-well px-3 py-2.5 min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Déjà encaissé', 'المحصّل')}</p>
+                  <p className="truncate text-[14px] font-bold text-saas-success-start ds-num">{fmt(advancePayment)}</p>
+                </div>
+                <div className="ds-well px-3 py-2.5 min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Reste', 'المتبقي')}</p>
+                  <p className={`truncate text-[14px] font-bold ds-num ${remainingPayment > 0 ? 'text-saas-warning-start' : 'text-saas-text-muted'}`}>{fmt(remainingPayment)}</p>
+                </div>
+                <p className="col-span-2 flex items-start gap-1.5 text-[12px] text-saas-text-muted">
                   <Info size={13} className="mt-0.5 shrink-0" />
                   {T(
                     'Les encaissements se gèrent depuis la fiche de la réservation (onglet Paiements) ; le reste à payer suit le nouveau total.',
                     'تُدار الدفعات من بطاقة الحجز (تبويب الدفعات)؛ والمتبقي يتبع المجموع الجديد.',
                   )}
                 </p>
-              ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
                 <Field
-                  label={T('Acompte encaissé maintenant', 'الدفعة المحصلة الآن')}
+                  label={T('Acompte', 'الدفعة')}
                   hint={advanceInput === ''
-                    ? T('Par défaut, le client règle la totalité.', 'افتراضيًا، يدفع العميل المبلغ كاملًا.')
+                    ? T('Par défaut : la totalité.', 'افتراضيًا: المبلغ كاملًا.')
                     : T('Montant personnalisé.', 'مبلغ مخصص.')}
                 >
                   <MoneyInput
@@ -3623,128 +3972,39 @@ export const Step6FinalPricing: React.FC<{
                     }}
                   />
                 </Field>
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 min-w-0">
                   <p className="ds-label">{T('Reste à payer', 'المتبقي')}</p>
                   <div className={`ds-well flex min-h-[42px] items-center justify-end px-3 text-[15px] font-bold ds-num ${
-                    remainingPayment > 0 ? 'text-amber-400' : 'text-saas-text-muted'
+                    remainingPayment > 0 ? 'text-saas-warning-start' : 'text-saas-text-muted'
                   }`}>
                     {fmt(remainingPayment)}
                   </div>
-                  <p className="text-[11px] text-saas-text-muted">{T('Total − acompte, calculé automatiquement.', 'المجموع − الدفعة، محسوب تلقائيًا.')}</p>
                 </div>
-              </div>
-              )}
-
-              {!existingReservation && advanceInput !== '' && (
-                <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => setAdvanceInput('')}>
-                  {T('Le client règle la totalité', 'العميل يدفع المبلغ كاملًا')}
-                </Button>
-              )}
-
-              <Field label={T('Notes de paiement', 'ملاحظات الدفع')}>
-                <Textarea
-                  rows={3}
-                  value={paymentNotes}
-                  onChange={e => setPaymentNotes(e.target.value)}
-                  placeholder={T('Conditions particulières, mode de règlement…', 'شروط خاصة، طريقة الدفع…')}
-                />
-              </Field>
-            </div>
-          </Section>
-        </div>
-
-        {/* ── Synthèse (colonne de droite sur grand écran, en tête sur mobile) ── */}
-        <aside className="order-first xl:order-last xl:sticky xl:top-24 min-w-0">
-          <div className="ds-card p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Le client paie en', 'يدفع العميل بـ')}</p>
-              <SegmentedTabs size="sm" options={currencyOptions} value={paymentCurrency} onChange={switchPaymentCurrency} />
-            </div>
-
-            <Reveal open={paymentCurrency === 'EUR'}>
-              <div className="space-y-2 pb-1">
-                <Field label={T('Taux de change (DA / €)', 'سعر الصرف (دج / €)')}>
-                  <Input
-                    type="number"
-                    inputMode="decimal"
-                    min={1}
-                    step="0.01"
-                    value={euroRate}
-                    placeholder={String(DEFAULT_EUR_RATE)}
-                    onChange={e => handleRateInput(e.target.value)}
-                    className="text-end font-bold ds-num"
-                  />
-                </Field>
-                {suggestedRate !== null && (
-                  rateTouched && euroRate !== suggestedRate ? (
-                    <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => { setRateTouched(false); setEuroRate(suggestedRate); }}>
-                      {T(`Taux du véhicule (${suggestedRate})`, `سعر المركبة (${suggestedRate})`)}
-                    </Button>
-                  ) : (
-                    <Badge tone="success">{T('Déduit des tarifs du véhicule', 'مستنتج من أسعار المركبة')}</Badge>
-                  )
+                {advanceInput !== '' && (
+                  <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => setAdvanceInput('')} className="col-span-2 justify-self-start">
+                    {T('Le client règle la totalité', 'العميل يدفع المبلغ كاملًا')}
+                  </Button>
                 )}
               </div>
-            </Reveal>
-
-            <div className="rounded-2xl bg-linear-to-br from-saas-primary-start to-saas-primary-end p-4 text-white shadow-lg">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-white/75">{T('Total de la location', 'مجموع الكراء')}</p>
-              <motion.p
-                key={totalPrice}
-                initial={{ opacity: 0.4, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="font-display text-3xl font-bold leading-tight ds-num"
-              >
-                {fmt(totalPrice)}
-              </motion.p>
-              <p className="mt-0.5 text-[12px] text-white/80">
-                {days} {T(days > 1 ? 'jours' : 'jour', 'يوم')}
-                {paymentCurrency === 'EUR' && <span className="ds-num"> · ≈ {formatMoney(totalPriceDzd, 'DZD')}</span>}
-                {isManualTotal && <span> · {T('montant forcé', 'مبلغ يدوي')}</span>}
-              </p>
+            )}
+            <div className="ds-well flex items-center justify-between gap-3 px-3 py-2.5">
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-saas-text-muted"><Lock size={12} /> {T('Caution', 'الضمان')}</span>
+              <span className="truncate text-[13px] font-bold text-saas-text-main ds-num">
+                {!cautionEnabled
+                  ? T('Aucune', 'بدون')
+                  : cautionCurrency === 'EUR' && euroAmount !== ''
+                    ? `${formatMoney(Number(euroAmount), 'EUR')} · ${formatMoney(cautionDzd, 'DZD')}`
+                    : formatMoney(cautionDzd, 'DZD')}
+              </span>
             </div>
-
-            <div className="divide-y divide-saas-border">
-              <PriceLine label={T('Véhicule', 'المركبة')} value={fmt(calculatedBasePrice)} />
-              {optionsTotal > 0 && <PriceLine label={T('Options', 'الخيارات')} value={fmt(optionsTotal)} />}
-              {deliveryFeesTotalAmount > 0 && (
-                <PriceLine
-                  label={T('Livraison', 'التوصيل')}
-                  value={fmt(deliveryFeesTotalAmount)}
-                  strike={isOwnerPayingDelivery}
-                  tone={isOwnerPayingDelivery ? 'success' : undefined}
-                />
-              )}
-              {tvaEnabled && <PriceLine label={`${T('TVA', 'الضريبة')} (${tvaRate} %)`} value={fmt(tvaAmount)} />}
-              {isManualTotal && adjustment !== 0 && (
-                <PriceLine
-                  tone="muted"
-                  label={T('Ajustement manuel', 'تعديل يدوي')}
-                  value={`${adjustment > 0 ? '+' : '−'} ${fmt(Math.abs(adjustment))}`}
-                />
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="ds-well px-3 py-2.5 min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Acompte', 'الدفعة')}</p>
-                <p className="truncate text-[14px] font-bold text-emerald-400 ds-num">{fmt(advancePayment)}</p>
-              </div>
-              <div className="ds-well px-3 py-2.5 min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-saas-text-muted">{T('Reste', 'المتبقي')}</p>
-                <p className={`truncate text-[14px] font-bold ds-num ${remainingPayment > 0 ? 'text-amber-400' : 'text-saas-text-muted'}`}>{fmt(remainingPayment)}</p>
-              </div>
-              <div className="ds-well col-span-2 flex items-center justify-between gap-3 px-3 py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-[12px] text-saas-text-muted"><Lock size={12} /> {T('Caution', 'الضمان')}</span>
-                <span className="truncate text-[13px] font-bold text-saas-text-main ds-num">
-                  {!cautionEnabled
-                    ? T('Aucune', 'بدون')
-                    : cautionCurrency === 'EUR' && euroAmount !== ''
-                      ? `${formatMoney(Number(euroAmount), 'EUR')} · ${formatMoney(cautionDzd, 'DZD')}`
-                      : formatMoney(cautionDzd, 'DZD')}
-                </span>
-              </div>
-            </div>
+            <Field label={T('Notes', 'ملاحظات')}>
+              <Textarea
+                rows={3}
+                value={paymentNotes}
+                onChange={e => setPaymentNotes(e.target.value)}
+                placeholder={T('Conditions particulières, mode de règlement…', 'شروط خاصة، طريقة الدفع…')}
+              />
+            </Field>
           </div>
         </aside>
       </div>

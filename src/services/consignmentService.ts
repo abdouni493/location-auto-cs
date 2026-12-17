@@ -27,7 +27,7 @@ export interface ConsignmentEarnings {
   grossRevenue: number
   /** Part de l'agence (snapshot figé à la clôture de chaque location). */
   agencyCommission: number
-  /** Frais de livraison pris en charge par le propriétaire (locations >= 10 jours). */
+  /** Frais de livraison pris en charge par le propriétaire (aéroport d'Alger, ≥ 10 jours). */
   ownerDeliveryFees: number
   /** Ce qu'il reste à reverser au propriétaire. */
   ownerPayout: number
